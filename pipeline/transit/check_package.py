@@ -11,6 +11,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2] / "data" / "city" / "metro"
 BUS = PACKAGE.parent / "bus" / "network.json.gz"
+BUS_TIMES = BUS.parent / "times.json.gz"
 
 
 def network_problems(net: dict) -> list[str]:
@@ -78,6 +79,24 @@ def bus_problems(net: dict) -> list[str]:
     return out
 
 
+def bus_time_problems(net: dict, times: dict) -> list[str]:
+    out = []
+    if set(times["routes"]) != {r["id"] for r in net["routes"]}:
+        out.append("running times and network list different routes")
+    for r in net["routes"]:
+        ways = times["routes"].get(r["id"], [])
+        for stops, rows in zip(r["stops"], ways):
+            for window in ("am", "noon", "pm"):
+                seconds, sources = rows[window]
+                if not len(seconds) == len(sources) == len(stops) - 1:
+                    out.append(f"{r['id']} {window}: times do not fit its stops")
+                if min(seconds, default=1) <= 0 or not set(sources) <= set("oswd"):
+                    out.append(f"{r['id']} {window}: bad time or source")
+        if len(ways) != len(r["stops"]):
+            out.append(f"{r['id']}: a direction has no times")
+    return out
+
+
 def main() -> int:
     net = json.loads((PACKAGE / "network.json").read_text("utf-8"))
     problems = network_problems(net)
@@ -87,7 +106,8 @@ def main() -> int:
     report = json.loads((PACKAGE / "fill_report.json").read_text("utf-8"))
     if set(report["calibration_days"]) & set(report["validation_days"]):
         problems.append("a day is used for both calibration and validation")
-    problems += [f"bus: {p}" for p in bus_problems(json.loads(gzip.decompress(BUS.read_bytes())))]
+    bus, times = (json.loads(gzip.decompress(f.read_bytes())) for f in (BUS, BUS_TIMES))
+    problems += [f"bus: {p}" for p in bus_problems(bus) + bus_time_problems(bus, times)]
     print("\n".join(problems) or "metro and bus packages are consistent")
     return 1 if problems else 0
 

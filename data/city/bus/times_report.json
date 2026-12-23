@@ -1,0 +1,31 @@
+{
+ "inputs_sha256": {
+  "tbp-daily/2026-12-14/segments.parquet": "2d2b8d733017212d0e31e861bb9d7b5bf720463c15120a73bf7b8cc5fcd5a0bb",
+  "tbp-daily/2026-12-15/segments.parquet": "16977eb771feb2a33882d2a19f20c73d385fb849dc3fdda0f02fa3a9a501fcd1",
+  "tbp-daily/2026-12-16/segments.parquet": "0acfeeeb07b2b3ac14b4fbfafffbeb2a39584d3392fcfa187a1ff959a98b2e84",
+  "tbp-daily/2026-12-17/segments.parquet": "d8df7f41060854f343ad046ade667777bd1f6b93527a208ea12bda2c0a83c5b4",
+  "tbp-daily/2026-12-18/segments.parquet": "d2273333a57500f60f962e3af3194b52428cee6e8bafa59e9e7f63d7979d0ad2",
+  "trip-range.json": "52e53466780ee57a3e875b46477b05998ccdebeaa06bbfdc474b60f3168a9d13"
+ },
+ "legs": 58684,
+ "share": {
+  "am": {
+   "own": 0.618,
+   "same_stops_other_route": 0.24,
+   "other_window": 0.021,
+   "distance": 0.121
+  },
+  "noon": {
+   "own": 0.35,
+   "same_stops_other_route": 0.385,
+   "other_window": 0.145,
+   "distance": 0.121
+  },
+  "pm": {
+   "own": 0.611,
+   "same_stops_other_route": 0.245,
+   "other_window": 0.023,
+   "distance": 0.121
+  }
+ }
+}
