@@ -4,9 +4,15 @@
 //!
 //! Options: --seed N, --sample N (one passenger stands for N people), --gate-s N, --change-s N,
 //! --capacity-percent N, --headway-percent N (0: shortest published, 100: longest), --close LINE_OR_STATION HH:MM HH:MM, --station-hours FILE, --legs FILE, --replay FILE (for the web page)
+//!
+//! With --streets FILE from pipeline/transit/bus_streets.py, people whose trip a closure spoils
+//! also look at buses and walking: --bus-room N, --per-person-s N, --bother-min N, --extra-min N,
+//! --patience-min N, --told-after-min N (people learn of a closed line this much later),
+//! --people FILE (one line per spoiled trip)
 
 mod network;
 mod replay;
+mod streets;
 
 use std::io::{BufRead, Write};
 
@@ -27,6 +33,10 @@ struct Options {
     station_hours: Option<String>,
     legs: Option<String>,
     replay: Option<String>,
+    streets: Option<String>,
+    detour: streets::Guesses,
+    told_after: Ms,
+    people: Option<String>,
 }
 
 fn clock(text: &str) -> Result<Ms, String> {
@@ -42,8 +52,20 @@ fn options() -> Result<Options, String> {
     }
     let network = args.next().ok_or("which network file?")?;
     let guesses = Guesses { gate: 2 * MINUTE, change_cost: 2 * MINUTE, capacity_percent: 100, headway_percent: 50 };
-    let mut o =
-        Options { network, seed: 1, sample: 1, guesses, close: Vec::new(), station_hours: None, legs: None, replay: None };
+    let mut o = Options {
+        network,
+        seed: 1,
+        sample: 1,
+        guesses,
+        close: Vec::new(),
+        station_hours: None,
+        legs: None,
+        replay: None,
+        streets: None,
+        detour: streets::Guesses::default(),
+        told_after: 0,
+        people: None,
+    };
     while let Some(name) = args.next() {
         let mut next = || args.next().ok_or(format!("{name} needs a value"));
         let number = |v: String| v.parse::<u64>().map_err(|_| format!("{v} is not a whole number"));
@@ -57,6 +79,14 @@ fn options() -> Result<Options, String> {
             "--close" => o.close.push((next()?, clock(&next()?)?, clock(&next()?)?)),
             "--replay" => o.replay = Some(next()?),
             "--legs" => o.legs = Some(next()?),
+            "--streets" => o.streets = Some(next()?),
+            "--people" => o.people = Some(next()?),
+            "--bus-room" => o.detour.room = number(next()?)? as usize,
+            "--per-person-s" => o.detour.per_person = number(next()?)? * 1000,
+            "--bother-min" => o.detour.bother = number(next()?)? * MINUTE,
+            "--extra-min" => o.detour.extra = number(next()?)? * MINUTE,
+            "--patience-min" => o.detour.patience = number(next()?)? * MINUTE,
+            "--told-after-min" => o.told_after = number(next()?)? * MINUTE,
             "--station-hours" => o.station_hours = Some(next()?),
             _ => return Err(format!("unknown option {name}")),
         }
@@ -118,7 +148,7 @@ fn passengers(metro: &Metro, input: impl BufRead, o: &Options) -> Result<Vec<Pas
     Ok(out)
 }
 
-/// No route here calls twice at one platform.
+/// No route of the metro calls twice at one platform.
 fn stop_of(rail: &Rail, t: usize, p: PlatformId) -> usize {
     rail.routes()[rail.trains()[t].route].stops.iter().position(|&q| q == p).expect("the train calls there")
 }
@@ -128,31 +158,55 @@ fn percentile(sorted: &[Ms], percent: usize) -> f64 {
     sorted.get(at).map_or(0.0, |&t| t as f64 / 1000.0)
 }
 
+fn mean(v: &[Ms]) -> f64 {
+    v.iter().sum::<Ms>() as f64 / v.len().max(1) as f64 / 1000.0
+}
+
+fn round(x: f64) -> f64 {
+    (x * 10.0).round() / 10.0
+}
+
 fn run() -> Result<(), String> {
     let o = options()?;
+    if o.streets.is_none() && o.people.is_some() || o.streets.is_some() && o.replay.is_some() {
+        return Err("--people needs --streets, and --replay does not show the streets yet".into());
+    }
     let text = std::fs::read_to_string(&o.network).map_err(|e| format!("{}: {e}", o.network))?;
     let file: network::File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let metro = build(&file, o.guesses, o.sample)?;
+    let mut metro = build(&file, o.guesses, o.sample)?;
     let mut closures = Vec::new();
     for (name, from, until) in &o.close {
         let line = metro.line(name).map(Closed::Line);
         let what = line.or_else(|| metro.station(name).map(Closed::Station)).ok_or(format!("no line or station {name}"))?;
-        closures.push(RailClosure { what, from: *from, until: *until });
+        closures.push(RailClosure { what, from: *from, until: *until, told: from + o.told_after });
     }
     let people = passengers(&metro, std::io::stdin().lock(), &o)?;
 
-    let (rail, stations) = (&metro.rail, metro.stations.len());
+    let stations = metro.stations.len();
+    let mut follow = None;
+    if let Some(path) = &o.streets {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        metro = streets::add(metro, serde_json::from_str(&text).map_err(|e| e.to_string())?, o.detour, o.sample)?;
+        // The same people on the same day with nothing closed.
+        let mut normal = streets::Follow::new(people.len());
+        simulate_rail(&metro.rail, &people, &[], |r| normal.record(&metro.rail, &r))?;
+        follow = Some((normal, streets::Follow::new(people.len())));
+    }
+    let metro = metro;
+    let rail = &metro.rail;
     let hours = 30;
     let mut entered = vec![vec![0usize; hours]; stations];
     let mut left = vec![vec![0usize; hours]; stations];
     let mut gave_up_hour = vec![0usize; hours];
-    let mut gave_up = vec![0usize; stations];
+    let mut gave_up = vec![0usize; metro.stations.len()];
     let mut load = vec![0usize; rail.trains().len()];
     let mut fullest = load.clone();
     let route_of = |t: usize| &rail.routes()[rail.trains()[t].route];
     let mut legs: Vec<Vec<usize>> = (0..load.len()).map(|t| vec![0; route_of(t).run.len()]).collect();
     let mut boarded_at = vec![0; people.len()];
-    let mut left_behind = vec![0usize; metro.lines.len()];
+    // Buses count as one more line.
+    let line_names: Vec<&str> = metro.lines.iter().map(String::as_str).chain(o.streets.as_ref().map(|_| "bus")).collect();
+    let mut left_behind = vec![0usize; line_names.len()];
     let mut boarded = left_behind.clone();
     let mut since = vec![0; people.len()];
     let mut riding = vec![0; people.len()];
@@ -165,7 +219,10 @@ fn run() -> Result<(), String> {
         if let Some(recorder) = &mut recorder {
             recorder.record(&metro, &r);
         }
-        let hour = (r.time / HOUR) as usize;
+        if let Some((_, closed)) = &mut follow {
+            closed.record(rail, &r);
+        }
+        let hour = ((r.time / HOUR) as usize).min(hours - 1);
         match r.step {
             Step::Enter(s) => entered[s][hour] += 1,
             Step::Wait(p) => {
@@ -176,7 +233,9 @@ fn run() -> Result<(), String> {
             Step::Board(t) => {
                 waits.push(r.time - since[r.passenger]);
                 riding[r.passenger] = t;
-                boarded_at[r.passenger] = stop_of(rail, t, since_platform[r.passenger]);
+                if !rail.is_bus(rail.trains()[t].route) {
+                    boarded_at[r.passenger] = stop_of(rail, t, since_platform[r.passenger]);
+                }
                 load[t] += 1;
                 fullest[t] = fullest[t].max(load[t]);
                 boarded[line_of(t)] += 1;
@@ -188,12 +247,16 @@ fn run() -> Result<(), String> {
             Step::Alight(p) => {
                 let t = riding[r.passenger];
                 load[t] -= 1;
+                if rail.is_bus(rail.trains()[t].route) {
+                    return;
+                }
                 legs[t][boarded_at[r.passenger]..stop_of(rail, t, p)].iter_mut().for_each(|n| *n += 1);
             }
             Step::Exit(s) => {
                 left[s][hour] += 1;
                 trips.push(r.time - people[r.passenger].enter);
             }
+            Step::Disturbed(_) | Step::Hold(_) => {}
             Step::GiveUp(s) => {
                 gave_up[s] += 1;
                 gave_up_hour[hour] += o.sample;
@@ -202,14 +265,12 @@ fn run() -> Result<(), String> {
     })?;
     waits.sort_unstable();
     trips.sort_unstable();
-    let mean = |v: &[Ms]| v.iter().sum::<Ms>() as f64 / v.len().max(1) as f64 / 1000.0;
-    let round = |x: f64| (x * 10.0).round() / 10.0;
-    let per_line: Vec<_> = (0..metro.lines.len())
+    let per_line: Vec<_> = (0..line_names.len())
         .map(|l| {
             let mine = || (0..fullest.len()).filter(|&t| line_of(t) == l);
             let fill = |t: usize| 100.0 * fullest[t] as f64 / rail.routes()[rail.trains()[t].route].capacity as f64;
             json!({
-                "line": metro.lines[l],
+                "line": line_names[l],
                 "trains": mine().count(),
                 "boardings": boarded[l] * o.sample,
                 "left_behind": left_behind[l] * o.sample,
@@ -221,7 +282,7 @@ fn run() -> Result<(), String> {
         gave_up.iter().enumerate().filter(|g| *g.1 > 0).map(|(s, &n)| (n * o.sample, &metro.stations[s])).collect();
     worst.sort_by(|a, b| b.cmp(a));
     worst.truncate(10);
-    let report = json!({
+    let mut report = json!({
         "seed": o.seed,
         "sample": o.sample,
         "people": people.len() * o.sample,
@@ -235,6 +296,9 @@ fn run() -> Result<(), String> {
         "trip_s": {"mean": round(mean(&trips)), "median": percentile(&trips, 50), "p90": percentile(&trips, 90)},
         "lines": per_line,
     });
+    if let Some((normal, closed)) = &follow {
+        report["spoiled"] = closed.finish(normal, &metro, &people, o.sample, o.people.as_deref())?;
+    }
     if let Some(path) = &o.station_hours {
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?);
         writeln!(f, "station,hour,entered,left").map_err(|e| e.to_string())?;
@@ -250,7 +314,7 @@ fn run() -> Result<(), String> {
     if let Some(path) = &o.legs {
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?);
         writeln!(f, "line,train,leaves_s,from,to,riders,capacity").map_err(|e| e.to_string())?;
-        for (t, riders) in legs.iter().enumerate() {
+        for (t, riders) in legs.iter().enumerate().filter(|x| !rail.is_bus(rail.trains()[x.0].route)) {
             let r = route_of(t);
             let name = |i: usize| &metro.stations[rail.station_of(r.stops[i])];
             for (i, n) in riders.iter().enumerate() {

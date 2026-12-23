@@ -2,7 +2,7 @@
 
 合成市民在臺北路網上過一天的模擬。規格見 [SPEC.md](SPEC.md)。
 
-目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 進行中：雙北公車的路線、站位與平日班次已匯入（T08），站間行駛時間取自實際觀測（T09），還沒有加入模擬。
+目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。
 
 - [資料盤點](docs/DATA_INVENTORY.md)
 - [資料年月](docs/DATA_VINTAGE.md)
@@ -21,6 +21,14 @@ cd apps/web
 npm ci
 npm run data   # 跑模擬並產生重播檔
 npm run dev
+```
+
+模擬板南線早上停駛，每位受影響的旅客輸出一列：
+
+```sh
+python3 pipeline/transit/bus_streets.py > /tmp/streets.json
+zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json \
+  --close BL 07:30 09:30 --streets /tmp/streets.json --people /tmp/people.csv
 ```
 
 所有市民都是合成的；成品不使用任何 AI 或 LLM。

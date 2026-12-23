@@ -71,6 +71,7 @@ impl Recorder {
             }
         }
         let (kind, about) = match r.step {
+            Step::Disturbed(_) | Step::Hold(_) => return,
             Step::Enter(s) => {
                 self.entered[who] = true;
                 self.inside_now += 1;

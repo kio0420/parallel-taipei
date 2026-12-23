@@ -6,8 +6,8 @@ mod sim;
 
 pub use network::{Link, LinkId, Mode, Network, NodeId, CAR_SPACE_MM};
 pub use rail::{
-    simulate_rail, Closed, LineId, Passenger, PassengerId, PlatformId, Rail, RailClosure, RailRecord, Route, RouteId, StationId,
-    Step, Train, TrainId, Walk,
+    simulate_rail, Closed, LineId, Passenger, PassengerId, PlatformId, Rail, RailClosure, RailRecord, Route, RouteId, Spot,
+    StationId, Step, Streets, Train, TrainId, Walk,
 };
 pub use sim::{simulate, Closure, Kind, Outcome, Record, Trip, VehicleId};
 
