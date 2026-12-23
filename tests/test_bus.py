@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline" / "transit"))
 import bus_network as bus
+import bus_times
 import check_package
 
 
@@ -105,6 +106,52 @@ class Import(unittest.TestCase):
         self.assertEqual(report["routes_not_on_weekdays"], ["TPE 1"])
 
 
+def place_line(*metres):
+    return {str(i): ["站", 121.5 + m / 100_900, 25.0] for i, m in enumerate(metres)}
+
+
+class RunningTimes(unittest.TestCase):
+    PLACES = place_line(0, 200, 400, 1400)
+    AB, BC, CD = ("0", "1"), ("1", "2"), ("2", "3")
+
+    def times(self, *rows):
+        # route, way, pair, window, trips, seconds
+        base = [("X", 0, self.AB, w, 1, 30) for w in bus_times.WINDOWS] + [("X", 0, self.CD, w, 1, 130) for w in bus_times.WINDOWS]
+        return bus_times.Times([*base, *rows], self.PLACES)
+
+    def test_middle_counts_trips(self):
+        self.assertEqual(bus_times.middle([(90, 5), (10, 1), (20, 1)]), 90)
+
+    def test_own_before_shared(self):
+        t = self.times(("R", 0, self.AB, "am", 3, 50))
+        self.assertEqual(t.leg("R", 0, self.AB, "am"), (50, "o"))
+        self.assertEqual(t.leg("Q", 0, self.AB, "noon"), (30, "s"))
+
+    def test_other_window_is_scaled(self):
+        # Seen in both: noon takes half of the morning. BC was seen in the morning only.
+        rows = [("R", 0, ("5", str(i)), w, 9, s) for i in range(6, 12) for w, s in (("am", 80), ("noon", 40))]
+        t = self.times(*rows, ("R", 0, self.BC, "am", 2, 60))
+        self.assertEqual(t.leg("R", 0, self.BC, "noon"), (30, "w"))
+
+    def test_distance_is_the_last_resort_and_interpolates(self):
+        t = self.times()
+        self.assertEqual(t.leg("R", 0, ("0", "3"), "am")[1], "d")
+        self.assertEqual(t.by_distance(("0", "2"), "am"), 55)  # 400 m, a quarter of the way from 200 m to 1 km
+        self.assertEqual(t.by_distance(("0", "3"), "am"), 182)  # beyond the last point: its speed
+
+    def test_build_follows_the_stops(self):
+        net = {"routes": [{"id": "X", "stops": [["0", "1", "2"]]}]}
+        out, sources = bus_times.build(net, self.times())
+        self.assertEqual(out["X"][0]["am"], [[30, 30], "od"])
+        self.assertEqual(sources["am", "o"], 1)
+
+    def test_validation_days_are_kept_out(self):
+        self.assertFalse(set(bus_times.CALIBRATION) & set(bus_times.VALIDATION))
+        published = {"columns": {"ride_city": ["city", "period", "n", "p50", "slow"]}, "days": ["2026-12-21"], "ride_city": []}
+        with self.assertRaises(ValueError):
+            bus_times.ride_factors(published)
+
+
 class Package(unittest.TestCase):
     def test_problems_are_found(self):
         good = {"places": {"1": ["站", 121.5, 25.0], "2": ["站", 121.5, 25.0]},
@@ -115,6 +162,14 @@ class Package(unittest.TestCase):
                        {"departures": {"go": {"listed": [10], "from_headway": []}}}):
             bad = {**good, "routes": [{**good["routes"][0], **change}]}
             self.assertTrue(check_package.bus_problems(bad), change)
+
+    def test_running_times_must_fit(self):
+        net = {"routes": [{"id": "A", "stops": [["1", "2"]]}]}
+        fits = lambda row: check_package.bus_time_problems(net, {"routes": {"A": [dict.fromkeys(("am", "noon", "pm"), row)]}})
+        self.assertEqual(fits([[30], "o"]), [])
+        for row in ([[30, 40], "oo"], [[0], "o"], [[30], "?"]):
+            self.assertTrue(fits(row), row)
+        self.assertTrue(check_package.bus_time_problems(net, {"routes": {}}))
 
 
 if __name__ == "__main__":
