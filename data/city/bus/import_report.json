@@ -1,0 +1,60 @@
+{
+ "headway_bands_backwards": 0,
+ "variants_with_times": 1481,
+ "variants_without_times": 263,
+ "routes_gap": [
+  "TPE 花季專車124",
+  "TPE 542預",
+  "TPE 棕20預",
+  "TPE 297預",
+  "TPE 260區預",
+  "TPE 539預",
+  "TPE 小15區預",
+  "TPE 小39",
+  "TPE 紅68預",
+  "NTPC 716(台灣好行-皇冠北海岸線)"
+ ],
+ "routes_not_on_weekdays": [
+  "TPE 111",
+  "TPE 109",
+  "TPE 128",
+  "TPE 129",
+  "TPE 紅3",
+  "TPE 兒樂1號線",
+  "TPE 683預",
+  "TPE 246預",
+  "TPE 261預",
+  "NTPC 826",
+  "NTPC F921假日",
+  "NTPC F923假日",
+  "NTPC F133假日",
+  "NTPC 570",
+  "NTPC 571",
+  "NTPC 572",
+  "NTPC 573",
+  "NTPC 574",
+  "NTPC 575",
+  "NTPC F721",
+  "NTPC F724",
+  "NTPC 新九號停車場-九份老街",
+  "NTPC 新九號停車場-水湳洞停車場",
+  "NTPC 塗潭假日線",
+  "NTPC 179",
+  "NTPC 新九號停車場-黃金博物館",
+  "NTPC 115",
+  "NTPC 三芝-馬偕醫學大學"
+ ],
+ "TPE": {
+  "routes": 398,
+  "bus_trips_listed": 10118,
+  "bus_trips_from_headway": 15788,
+  "one_direction_only": 10
+ },
+ "NTPC": {
+  "routes": 620,
+  "bus_trips_listed": 10079,
+  "bus_trips_from_headway": 12836,
+  "one_direction_only": 196
+ },
+ "places": 11456
+}

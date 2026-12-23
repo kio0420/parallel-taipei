@@ -1,4 +1,4 @@
-"""Consistency of the committed metro package. Run after rebuilding it; CI runs it too.
+"""Consistency of the committed metro and bus packages. Run after rebuilding it; CI runs it too.
 
     python3 pipeline/transit/check_package.py
 """
@@ -10,6 +10,7 @@ from collections import defaultdict
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2] / "data" / "city" / "metro"
+BUS = PACKAGE.parent / "bus" / "network.json.gz"
 
 
 def network_problems(net: dict) -> list[str]:
@@ -54,6 +55,29 @@ def demand_problems(rows: list[dict[str, str]], stations: set[str], filled: bool
     return out
 
 
+def bus_problems(net: dict) -> list[str]:
+    out = []
+    ids = [r["id"] for r in net["routes"]]
+    if len(set(ids)) != len(ids):
+        out.append("a route is listed twice")
+    for name, lon, lat in net["places"].values():
+        if not (name and 120.9 < lon < 122.1 and 24.6 < lat < 25.4):
+            out.append(f"{name}: outside greater Taipei")
+    for r in net["routes"]:
+        if not 1 <= len(r["stops"]) <= 2 or min(map(len, r["stops"])) < 2:
+            out.append(f"{r['id']}: no usable stop list")
+        out += [f"{r['id']}: unknown place {p}" for way in r["stops"] for p in way if p not in net["places"]]
+        if not r["departures"] or not set(r["departures"]) <= {"round", "go", "back"}:
+            out.append(f"{r['id']}: bad departures")
+        if len(r["stops"]) == 1 and set(r["departures"]) != {"go"}:
+            out.append(f"{r['id']}: comes back on a direction it does not have")
+        for d in r["departures"].values():
+            times = d["listed"] + d["from_headway"]
+            if not times or not all(240 <= t < 240 + 1440 for t in times):
+                out.append(f"{r['id']}: departure outside the service day")
+    return out
+
+
 def main() -> int:
     net = json.loads((PACKAGE / "network.json").read_text("utf-8"))
     problems = network_problems(net)
@@ -63,7 +87,8 @@ def main() -> int:
     report = json.loads((PACKAGE / "fill_report.json").read_text("utf-8"))
     if set(report["calibration_days"]) & set(report["validation_days"]):
         problems.append("a day is used for both calibration and validation")
-    print("\n".join(problems) or "metro package is consistent")
+    problems += [f"bus: {p}" for p in bus_problems(json.loads(gzip.decompress(BUS.read_bytes())))]
+    print("\n".join(problems) or "metro and bus packages are consistent")
     return 1 if problems else 0
 
 
