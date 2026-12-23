@@ -29,3 +29,4 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: zcat data/city/metro/od_calibration.csv.gz | cargo run --locked --release -p city-cli -- metro data/city/metro/network.json --sample 10

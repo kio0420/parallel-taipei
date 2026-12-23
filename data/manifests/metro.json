@@ -71,6 +71,18 @@
    "downloaded": "2026-12-23",
    "licence": "政府資料開放授權條款第 1 版",
    "note": "整月，環狀線移轉前，約 325 MB"
+  },
+  {
+   "id": "metro_car_capacity",
+   "file": "metro_car_capacity.pdf",
+   "page": "https://www-ws.gov.taipei/001/Upload/388/relfile/19541/3247453/a1df6ab3-8f08-4bd4-951e-43b41c9abcfc.pdf",
+   "url": "https://www-ws.gov.taipei/001/Upload/388/relfile/19541/3247453/a1df6ab3-8f08-4bd4-951e-43b41c9abcfc.pdf",
+   "bytes_requested": null,
+   "bytes": 4480768,
+   "sha256": "425cbc7db9bbb5fb0ca4e1acd483b7a25f502e66c99840e3a572fa889d1e93ed",
+   "downloaded": "2026-12-23",
+   "licence": "未標示授權；只引用第 5 頁的載客量數字，不散布檔案",
+   "note": "臺北市政府捷運工程局機電系統設計處 113 年教材"
   }
  ]
 }
