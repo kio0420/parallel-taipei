@@ -1,0 +1,76 @@
+{
+ "samples": [
+  {
+   "id": "metro_s2s",
+   "file": "metro_s2s.csv",
+   "page": "https://data.gov.tw/dataset/128420",
+   "url": "https://data.taipei/api/dataset/513e97fe-6a98-4a0d-b7dc-11122c8638d4/resource/c32998fa-c9b2-4324-9016-e19fbe0815f1/download",
+   "bytes_requested": null,
+   "bytes": 13552,
+   "sha256": "2f90d1901f3c4533b1dc2f21e01ccfebf8761552ccbd92751724997aa9ffd296",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "站間行駛與停站秒數"
+  },
+  {
+   "id": "metro_exits",
+   "file": "metro_exits.csv",
+   "page": "https://data.gov.tw/dataset/128428",
+   "url": "https://data.taipei/api/dataset/cfa4778c-62c1-497b-b704-756231de348b/resource/307a7f61-e302-4108-a817-877ccbfca7c1/download",
+   "bytes_requested": null,
+   "bytes": 17633,
+   "sha256": "134d8488c240fb23e04535db6a94da73006f890c83617eeedaa9b26c9f120015",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "出入口座標"
+  },
+  {
+   "id": "metro_headways",
+   "file": "metro_headways.csv",
+   "page": "https://data.gov.tw/dataset/131736",
+   "url": "https://data.taipei/api/dataset/6d15899a-ff77-4a39-8203-a3addfe1fa28/resource/650a2f12-dc02-4733-89d3-46de2fba6a8e/download",
+   "bytes_requested": null,
+   "bytes": 4576,
+   "sha256": "230ac047902fd89c3f31c9149126b9a13b1afce6e9d088bd5f3c2908ecc4d901",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "班距，沒有環狀線"
+  },
+  {
+   "id": "metro_transfers",
+   "file": "metro_transfers.csv",
+   "page": "https://data.gov.tw/dataset/128417",
+   "url": "https://data.taipei/api/dataset/782c2b71-8f5a-4575-9bf2-e86999be2863/resource/14fd1af0-dc2b-4174-87d4-fcb9de783496/download",
+   "bytes_requested": null,
+   "bytes": 812,
+   "sha256": "5f5129274536a55ad8c01ffbe6518f5a1f3a442e5068bf2bfe2f1c31ce4c9351",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "轉乘步行分鐘"
+  },
+  {
+   "id": "mrt_od_202611_full",
+   "file": "mrt_od_202611_full.csv",
+   "page": "https://data.gov.tw/dataset/128506",
+   "url": "https://tcgmetro.blob.core.windows.net/stationod/%E8%87%BA%E5%8C%97%E6%8D%B7%E9%81%8B%E6%AF%8F%E6%97%A5%E5%88%86%E6%99%82%E5%90%84%E7%AB%99OD%E6%B5%81%E9%87%8F%E7%B5%B1%E8%A8%88%E8%B3%87%E6%96%99_202611.csv",
+   "bytes_requested": null,
+   "bytes": 302537741,
+   "sha256": "23a4bb6d5d9a2680a11c3ce772edcf637103ec62d275c02bd6a8f79ec44555fb",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "整月，約 300 MB"
+  },
+  {
+   "id": "mrt_od_202304_full",
+   "file": "mrt_od_202304_full.csv",
+   "page": "https://data.gov.tw/dataset/128506",
+   "url": "https://tcgmetro.blob.core.windows.net/stationod/%E8%87%BA%E5%8C%97%E6%8D%B7%E9%81%8B%E6%AF%8F%E6%97%A5%E5%88%86%E6%99%82%E5%90%84%E7%AB%99OD%E6%B5%81%E9%87%8F%E7%B5%B1%E8%A8%88%E8%B3%87%E6%96%99_202304.csv",
+   "bytes_requested": null,
+   "bytes": 325426711,
+   "sha256": "8dd71332d690dad5e1c2cc6401deae07d80cbe25b72da283a2d546d1f969008f",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "整月，環狀線移轉前，約 325 MB"
+  }
+ ]
+}

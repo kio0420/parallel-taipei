@@ -30,7 +30,8 @@ class MrtOd(unittest.TestCase):
 
 class Manifest(unittest.TestCase):
     def test_every_sample_is_traceable(self):
-        samples = json.loads((ROOT / "data/manifests/sources.json").read_text("utf-8"))["samples"]
+        manifests = sorted((ROOT / "data/manifests").glob("*.json"))
+        samples = [s for m in manifests for s in json.loads(m.read_text("utf-8"))["samples"]]
         self.assertTrue(samples)
         self.assertEqual(len({s["id"] for s in samples}), len(samples))
         for s in samples:
