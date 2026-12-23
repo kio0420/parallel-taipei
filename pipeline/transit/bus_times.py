@@ -1,12 +1,12 @@
-"""Running times between bus stops from what taipei-bus-pulse saw. Needs `pip install duckdb`.
+"""Running times between bus stops, and time standing at them, from what taipei-bus-pulse saw. Needs `pip install duckdb`.
 
     python3 pipeline/transit/bus_times.py ARCHIVE_DIR TRIP_RANGE.json
 
 ARCHIVE_DIR is the unpacked `tbp-daily` artifact, TRIP_RANGE.json its published
 `web-gamma/analysis/trip-range.json`. Only these documented exports are read.
 Also needs data/cache/ from `fetch_samples.py --manifest bus.json` for the stop ids.
-Writes data/city/bus/times.json.gz. Times are from leaving a stop to reaching the next;
-standing at the stop is not in the exports (A22).
+Writes data/city/bus/times.json.gz. Running is from leaving a stop to reaching the next,
+standing from reaching a stop to leaving it.
 """
 import gzip
 import hashlib
@@ -25,27 +25,31 @@ VALIDATION = ["2026-12-21", "2026-12-22"]  # never read by this file
 WINDOWS = ["am", "noon", "pm"]
 BINS = [0, 150, 250, 350, 500, 800, 1500, 3000, 6000, math.inf]
 # Where a time comes from, best first.
-OWN, SHARED, OTHER_WINDOW, DISTANCE = "o", "s", "w", "d"
+OWN, SHARED, OTHER_WINDOW, DISTANCE, CITY = "o", "s", "w", "d", "c"
 
 
-def read_archive(archive: Path, days: list[str]) -> list[tuple]:
-    """(route id, way, (place, place), window, trips, median seconds) for each day."""
+def read_archive(archive: Path, days: list[str]) -> tuple[list[tuple], list[tuple]]:
+    """Per day: (route id, way, (place, place), window, trips, median seconds) of running
+    and (route id, way, place, window, stays, mean seconds) of standing."""
     import duckdb
 
     place = {}
     for city, folder in bus_network.CITIES.items():
         for s in bus_network.read(folder, "GetStop")["BusInfo"]:
             place[city, s["Id"]] = str(s["stopLocationId"])
-    out = []
+
+    def rows(day: str, table: str, columns: str) -> list[tuple]:
+        return duckdb.execute(f"select {columns} from read_parquet(?)", [str(archive / day / f"{table}.parquet")]).fetchall()
+
+    running, standing = [], []
     for day in days:
-        found = duckdb.execute(
-            "select city, route_id, go_back, from_stop_id, to_stop_id, period, n, travel_p50_s from read_parquet(?)",
-            [str(archive / day / "segments.parquet")],
-        ).fetchall()
-        for city, route, way, a, b, window, n, seconds in found:
+        for city, route, way, a, b, window, n, seconds in rows(day, "segments", "city, route_id, go_back, from_stop_id, to_stop_id, period, n, travel_p50_s"):
             if (city, a) in place and (city, b) in place:
-                out.append((f"{city}-{route}", way, (place[city, a], place[city, b]), window, n, seconds))
-    return out
+                running.append((f"{city}-{route}", way, (place[city, a], place[city, b]), window, n, seconds))
+        for city, route, way, a, window, n, seconds in rows(day, "dwell", "city, route_id, go_back, stop_id, period, n, dwell_mean_s"):
+            if (city, a) in place:
+                standing.append((f"{city}-{route}", way, place[city, a], window, n, seconds))
+    return running, standing
 
 
 def middle(values: list[tuple[int, int]]) -> int:
@@ -109,8 +113,34 @@ class Times:
         return max(1, self.by_distance(pair, window)), DISTANCE
 
 
-def build(net: dict, times: Times) -> tuple[dict, Counter]:
-    """For each route and direction, one row per window: seconds per leg and their sources."""
+class Stays:
+    """Mean time standing at a stop. Means, because a rider meets the sum of many of them."""
+
+    def __init__(self, rows: list[tuple]):
+        self.total: dict[tuple, list[float]] = defaultdict(lambda: [0, 0])
+        for route, way, place, window, n, seconds in rows:
+            city = route.split("-")[0]
+            for key in ((route, way, place, window), (place, window), (city, window)):
+                self.total[key][0] += n * seconds
+                self.total[key][1] += n
+
+    def mean(self, *key) -> float | None:
+        seconds, n = self.total.get(key, (0, 0))
+        return seconds / n if n else None
+
+    def stay(self, route: str, way: int, place: str, window: str) -> tuple[int, str]:
+        for windows, own, shared in (([window], OWN, SHARED), (("noon", "am", "pm"), OTHER_WINDOW, OTHER_WINDOW)):
+            for w in windows:
+                if (t := self.mean(route, way, place, w)) is not None:
+                    return round(t), own
+                if (t := self.mean(place, w)) is not None:
+                    return round(t), shared
+        return round(self.mean(route.split("-")[0], window) or 0), CITY
+
+
+def build(net: dict, times: Times, stays: Stays) -> tuple[dict, Counter]:
+    """For each route and direction, one row per window: seconds running each leg and their
+    sources, then seconds standing at each stop and theirs."""
     out, sources = {}, Counter()
     for r in net["routes"]:
         ways = []
@@ -118,8 +148,10 @@ def build(net: dict, times: Times) -> tuple[dict, Counter]:
             rows = {}
             for w in WINDOWS:
                 legs = [times.leg(r["id"], way, pair, w) for pair in zip(stops, stops[1:])]
-                rows[w] = [[t for t, _ in legs], "".join(s for _, s in legs)]
-                sources.update((w, s) for _, s in legs)
+                stands = [stays.stay(r["id"], way, place, w) for place in stops]
+                rows[w] = [part for found in (legs, stands) for part in ([t for t, _ in found], "".join(s for _, s in found))]
+                sources.update((w, "run", s) for _, s in legs)
+                sources.update((w, "stand", s) for _, s in stands)
             ways.append(rows)
         out[r["id"]] = ways
     return out, sources
@@ -135,7 +167,8 @@ def ride_factors(published: dict) -> dict:
 
 def main(archive: Path, trip_range: Path) -> None:
     net = json.loads(gzip.decompress((OUT / "network.json.gz").read_bytes()))
-    routes, sources = build(net, Times(read_archive(archive, CALIBRATION), net["places"]))
+    running, standing = read_archive(archive, CALIBRATION)
+    routes, sources = build(net, Times(running, net["places"]), Stays(standing))
     published = trip_range.read_bytes()
     out = {
         "days": CALIBRATION,
@@ -145,14 +178,18 @@ def main(archive: Path, trip_range: Path) -> None:
     }
     text = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
     (OUT / "times.json.gz").write_bytes(gzip.compress(text.encode(), 9, mtime=0))
-    legs = sum(sources.values()) // len(WINDOWS)
+    names = {OWN: "own", SHARED: "other_routes", OTHER_WINDOW: "other_window", DISTANCE: "distance", CITY: "city_mean"}
+    share: dict = {"run": {}, "stand": {}}
+    for part, by_window in share.items():
+        for w in WINDOWS:
+            found = {names[s]: n for (ww, pp, s), n in sorted(sources.items()) if (ww, pp) == (w, part)}
+            by_window[w] = {name: round(n / sum(found.values()), 3) for name, n in found.items()}
     report = {
         "inputs_sha256": {
-            **{f"tbp-daily/{d}/segments.parquet": hashlib.sha256((archive / d / "segments.parquet").read_bytes()).hexdigest() for d in CALIBRATION},
+            **{f"tbp-daily/{d}/{t}.parquet": hashlib.sha256((archive / d / f"{t}.parquet").read_bytes()).hexdigest() for d in CALIBRATION for t in ("segments", "dwell")},
             "trip-range.json": hashlib.sha256(published).hexdigest(),
         },
-        "legs": legs,
-        "share": {w: {name: round(sources[w, s] / legs, 3) for name, s in (("own", OWN), ("same_stops_other_route", SHARED), ("other_window", OTHER_WINDOW), ("distance", DISTANCE))} for w in WINDOWS},
+        "share": share,
     }
     (OUT / "times_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", "utf-8")
     print(json.dumps(report["share"]))

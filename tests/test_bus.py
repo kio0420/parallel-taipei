@@ -141,9 +141,17 @@ class RunningTimes(unittest.TestCase):
 
     def test_build_follows_the_stops(self):
         net = {"routes": [{"id": "X", "stops": [["0", "1", "2"]]}]}
-        out, sources = bus_times.build(net, self.times())
-        self.assertEqual(out["X"][0]["am"], [[30, 30], "od"])
-        self.assertEqual(sources["am", "o"], 1)
+        out, sources = bus_times.build(net, self.times(), bus_times.Stays([("X", 0, "1", "am", 2, 40.4)]))
+        self.assertEqual(out["X"][0]["am"], [[30, 30], "od", [40, 40, 40], "coc"])
+        self.assertEqual(sources["am", "run", "o"], 1)
+
+    def test_standing_falls_back_in_order(self):
+        stays = bus_times.Stays([("TPE-1", 0, "9", "am", 1, 10), ("TPE-1", 0, "9", "am", 3, 50), ("TPE-2", 0, "9", "am", 4, 80),
+                                 ("TPE-2", 0, "8", "noon", 1, 25)])
+        self.assertEqual(stays.stay("TPE-1", 0, "9", "am"), (40, "o"))
+        self.assertEqual(stays.stay("TPE-3", 0, "9", "am"), (60, "s"))
+        self.assertEqual(stays.stay("TPE-3", 0, "9", "pm"), (60, "w"))
+        self.assertEqual(stays.stay("TPE-3", 0, "7", "noon"), (25, "c"))
 
     def test_validation_days_are_kept_out(self):
         self.assertFalse(set(bus_times.CALIBRATION) & set(bus_times.VALIDATION))
@@ -166,8 +174,9 @@ class Package(unittest.TestCase):
     def test_running_times_must_fit(self):
         net = {"routes": [{"id": "A", "stops": [["1", "2"]]}]}
         fits = lambda row: check_package.bus_time_problems(net, {"routes": {"A": [dict.fromkeys(("am", "noon", "pm"), row)]}})
-        self.assertEqual(fits([[30], "o"]), [])
-        for row in ([[30, 40], "oo"], [[0], "o"], [[30], "?"]):
+        self.assertEqual(fits([[30], "o", [5, 5], "oc"]), [])
+        for row in ([[30, 40], "oo", [5, 5], "oc"], [[0], "o", [5, 5], "oc"], [[30], "?", [5, 5], "oc"],
+                    [[30], "o", [5], "o"], [[30], "o", [5, -1], "oc"]):
             self.assertTrue(fits(row), row)
         self.assertTrue(check_package.bus_time_problems(net, {"routes": {}}))
 
