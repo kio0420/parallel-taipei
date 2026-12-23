@@ -1,6 +1,7 @@
-"""Download the small samples listed in data/manifests/sources.json into data/cache/.
+"""Download the files listed in a manifest into data/cache/.
 
-    python3 pipeline/inventory/fetch_samples.py [id ...]
+    python3 pipeline/inventory/fetch_samples.py [id ...]                # small samples
+    python3 pipeline/inventory/fetch_samples.py --manifest metro.json   # T05 input, 630 MB
 
 Prints the SHA-256 of each file. Live feeds and republished files change, so a hash that
 differs from the manifest is reported, not treated as an error. No key is needed.
@@ -17,9 +18,12 @@ CACHE = ROOT / "data" / "cache"
 
 
 def main(wanted: list[str]) -> int:
+    manifest = "sources.json"
+    if wanted[:1] == ["--manifest"]:
+        manifest, wanted = wanted[1], wanted[2:]
     CACHE.mkdir(parents=True, exist_ok=True)
     failed = 0
-    for s in json.loads((ROOT / "data/manifests/sources.json").read_text("utf-8"))["samples"]:
+    for s in json.loads((ROOT / "data/manifests" / manifest).read_text("utf-8"))["samples"]:
         if wanted and s["id"] not in wanted:
             continue
         headers = {"User-Agent": "parallel-taipei-inventory/0.1"}
