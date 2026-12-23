@@ -6,6 +6,7 @@ Circular line stations and the three stations it shares are left out: their exit
 """
 import csv
 import gzip
+import json
 import sys
 from collections import defaultdict
 
@@ -17,7 +18,7 @@ def weighted_error(simulated: dict, observed: dict) -> float:
     return sum(abs(simulated.get(k, 0) - observed.get(k, 0)) for k in keys) / sum(observed.values())
 
 
-def main(simulated_file: str, observed_file: str) -> None:
+def main(simulated_file: str, observed_file: str, *json_file: str) -> None:
     observed = defaultdict(float)
     with gzip.open(observed_file, "rt", encoding="utf-8") as f:
         for r in csv.DictReader(f):
@@ -28,6 +29,14 @@ def main(simulated_file: str, observed_file: str) -> None:
         for r in csv.DictReader(f):
             if r["station"] not in LEFT_OUT:
                 simulated[r["station"], int(r["hour"])] = float(r["left"])
+    if json_file:
+        flag, path = json_file
+        if flag != "--json":
+            raise SystemExit("only --json FILE may follow")
+        result = {"weighted_error": round(weighted_error(simulated, observed), 4), "stations": len({s for s, _ in observed})}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(result, f)
+        return
     print(f"weighted error of exits per station and hour: {weighted_error(simulated, observed):.1%}")
     for h in sorted({h for _, h in observed}):
         a, b = (sum(n for (_, hour), n in d.items() if hour == h) for d in (simulated, observed))
