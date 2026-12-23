@@ -1,0 +1,12 @@
+[package]
+name = "city-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[[test]]
+name = "toy_cities"
+path = "../../tests/toy-cities/main.rs"
