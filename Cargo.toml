@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/city-core"]
+members = ["crates/city-core", "crates/city-cli"]
 
 [profile.test]
 opt-level = 1

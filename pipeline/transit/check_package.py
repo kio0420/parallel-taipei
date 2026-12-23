@@ -19,6 +19,8 @@ def network_problems(net: dict) -> list[str]:
         n = len(p["stops"])
         if len(p["run_s"]) != n - 1 or len(p["dwell_s"]) != n or min(p["run_s"]) <= 0:
             out.append(f"{p['id']}: times do not fit its stops")
+        if p.get("capacity", 1) <= 0:
+            out.append(f"{p['id']}: no capacity")
         for a, b in zip(p["stops"], p["stops"][1:]):
             ways[a].add(b)
             ways[b].add(a)

@@ -10,3 +10,7 @@ unsafe_code = "forbid"
 [[test]]
 name = "toy_cities"
 path = "../../tests/toy-cities/main.rs"
+
+[[test]]
+name = "toy_rail"
+path = "../../tests/toy-cities/rail.rs"

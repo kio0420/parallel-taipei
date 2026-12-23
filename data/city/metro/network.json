@@ -613,6 +613,9 @@
   {
    "id": "R-1",
    "line": "R",
+   "platform": "R",
+   "follows": null,
+   "capacity": 2220,
    "stops": [
     "淡水",
     "紅樹林",
@@ -745,6 +748,9 @@
   {
    "id": "R-2",
    "line": "R",
+   "platform": "R",
+   "follows": "R-1",
+   "capacity": 2220,
    "stops": [
     "北投",
     "奇岩",
@@ -841,6 +847,9 @@
   {
    "id": "G-1",
    "line": "G",
+   "platform": "G",
+   "follows": null,
+   "capacity": 2220,
    "stops": [
     "松山",
     "南京三民",
@@ -946,6 +955,9 @@
   {
    "id": "G-2",
    "line": "G",
+   "platform": "G",
+   "follows": "G-1",
+   "capacity": 2220,
    "stops": [
     "松山",
     "南京三民",
@@ -1006,6 +1018,9 @@
   {
    "id": "G-3",
    "line": "G",
+   "platform": "G-3",
+   "follows": null,
+   "capacity": 1110,
    "stops": [
     "七張",
     "小碧潭"
@@ -1030,6 +1045,9 @@
   {
    "id": "R-3",
    "line": "R",
+   "platform": "R-3",
+   "follows": null,
+   "capacity": 1110,
    "stops": [
     "北投",
     "新北投"
@@ -1084,6 +1102,9 @@
   {
    "id": "BL-1",
    "line": "BL",
+   "platform": "BL",
+   "follows": null,
+   "capacity": 2220,
    "stops": [
     "南港展覽館",
     "南港",
@@ -1201,6 +1222,9 @@
   {
    "id": "BL-2",
    "line": "BL",
+   "platform": "BL",
+   "follows": "BL-1",
+   "capacity": 2220,
    "stops": [
     "南港展覽館",
     "南港",
@@ -1300,6 +1324,9 @@
   {
    "id": "BR-1",
    "line": "BR",
+   "platform": "BR",
+   "follows": null,
+   "capacity": 488,
    "stops": [
     "南港展覽館",
     "南港軟體園區",
@@ -1388,7 +1415,7 @@
      "from_min": 420,
      "to_min": 540,
      "low_min": 2,
-     "high_min": 4
+     "high_min": 2
     },
     {
      "from_min": 540,
@@ -1400,7 +1427,7 @@
      "from_min": 1020,
      "to_min": 1170,
      "low_min": 2,
-     "high_min": 4
+     "high_min": 2
     },
     {
      "from_min": 1170,
@@ -1420,6 +1447,9 @@
   {
    "id": "O-1",
    "line": "O",
+   "platform": "O",
+   "follows": null,
+   "capacity": 2220,
    "stops": [
     "蘆洲",
     "三民高中",
@@ -1519,6 +1549,9 @@
   {
    "id": "O-2",
    "line": "O",
+   "platform": "O",
+   "follows": "O-1",
+   "capacity": 2220,
    "stops": [
     "迴龍",
     "丹鳳",
@@ -1630,6 +1663,9 @@
   {
    "id": "Y-1",
    "line": "Y",
+   "platform": "Y",
+   "follows": null,
+   "capacity": 650,
    "stops": [
     "新北產業園區",
     "幸福",

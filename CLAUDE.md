@@ -11,6 +11,7 @@
 
 ## 指令
 - 核心測試：`cargo test`；送出前也跑 `cargo fmt --check` 和 `cargo clippy --all-targets -- -D warnings`
+- 用真實資料跑捷運一天：見 docs/VALIDATION.md 最後的指令
 - 測試：`python3 -m unittest discover -s tests -v`
 - 洩漏檢查：`python3 scripts/check_secrets.py`
 - 重抓樣本（只抓片段，存到不進版控的 `data/cache/`）：`python3 pipeline/inventory/fetch_samples.py`

@@ -4,11 +4,12 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "pipeline/transit"))
+sys.path[:0] = [str(ROOT / "pipeline/transit"), str(ROOT / "pipeline/validation")]
 
 import check_package  # noqa: E402
 import metro_demand as md  # noqa: E402
 import metro_network as mn  # noqa: E402
+import metro_station_hours as msh  # noqa: E402
 
 HEAD = "日期,時段,進站,出站,人次"
 
@@ -55,6 +56,11 @@ class NetworkImport(unittest.TestCase):
         rows = [["1", "七張-小碧潭", "捷運甲站", "捷運乙站", "60", "1", "0"], ["2", "七張-小碧潭", "捷運丙站", "捷運丁站", "60", "2", "20"]]
         with self.assertRaises(ValueError):
             mn.patterns(rows, {})
+
+
+class Comparison(unittest.TestCase):
+    def test_error_counts_missing_and_extra_exits(self):
+        self.assertAlmostEqual(msh.weighted_error({("a", 8): 90, ("b", 8): 5}, {("a", 8): 100, ("c", 9): 100}), 115 / 200)
 
 
 class Package(unittest.TestCase):

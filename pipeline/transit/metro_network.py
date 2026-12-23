@@ -36,6 +36,17 @@ CIRCULAR = [(360, 420, 8, 10), (420, 540, 5, 7), (540, 1020, 8, 10), (1020, 1170
 CIRCULAR_NAMES = {"板橋": "Y板橋"}
 PASSAGES = [("板橋", "Y板橋"), ("新埔", "新埔民生")]
 ASSUMED_TRANSFER_MIN = 3
+# People per train, from a training deck of the city's metro construction agency (December 2024).
+CAPACITY = {"BR": 488, "Y": 650}
+HEAVY_CAPACITY = 2220
+# Three-car shuttles from their own platforms. The deck names 3 cars for Xiaobitan only (A13).
+SHUTTLES = {"R-3", "G-3"}
+# The Wenhu line carried about 13,000 people an hour past Zhongxiao Fuxing in the 2023 morning peak.
+# Trains of 488 can only do that at the short end of the published 2 to 4 minutes (A16).
+SHORTEST_IN_PEAK = {"BR-1"}
+PEAKS = {420, 1020}
+# Short turns run halfway between the trains of the full-length service (A15).
+FOLLOWS = {"R-2": "R-1", "G-2": "G-1", "O-2": "O-1", "BL-2": "BL-1"}
 
 SPAN = re.compile(r"\{\d,'(\d\d):(\d\d)','(\d\d):(\d\d)',(\d+),(\d+)\}")
 
@@ -71,6 +82,10 @@ def patterns(s2s: list[list[str]], headways: dict[str, list[dict]]) -> list[dict
     rows = defaultdict(list)
     for r in s2s:
         rows[r[1]].append(r)
+    for code in SHORTEST_IN_PEAK & headways.keys():
+        for band in headways[code]:
+            if band["from_min"] in PEAKS:
+                band["high_min"] = band["low_min"]
     out = []
     for name, legs in rows.items():
         code = SERVICES[name]
@@ -86,6 +101,9 @@ def patterns(s2s: list[list[str]], headways: dict[str, list[dict]]) -> list[dict
             {
                 "id": code,
                 "line": line,
+                "platform": code if code in SHUTTLES else line,
+                "follows": FOLLOWS.get(code),
+                "capacity": HEAVY_CAPACITY // 2 if code in SHUTTLES else CAPACITY.get(line, HEAVY_CAPACITY),
                 "stops": [fix.get(s, s) for s in stops],
                 "run_s": [int(r[4]) for r in legs],
                 # The file gives the stop at the station a leg starts from.
