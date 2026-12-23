@@ -87,7 +87,9 @@ def bus_time_problems(net: dict, times: dict) -> list[str]:
         ways = times["routes"].get(r["id"], [])
         for stops, rows in zip(r["stops"], ways):
             for window in ("am", "noon", "pm"):
-                seconds, sources = rows[window]
+                seconds, sources, stands, stand_sources = rows[window]
+                if not len(stands) == len(stand_sources) == len(stops) or min(stands) < 0 or not set(stand_sources) <= set("oswc"):
+                    out.append(f"{r['id']} {window}: standing times do not fit its stops")
                 if not len(seconds) == len(sources) == len(stops) - 1:
                     out.append(f"{r['id']} {window}: times do not fit its stops")
                 if min(seconds, default=1) <= 0 or not set(sources) <= set("oswd"):
