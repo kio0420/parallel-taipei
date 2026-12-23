@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>parallel-taipei</groupId>
+  <artifactId>matsim-crosscheck</artifactId>
+  <version>0.1</version>
+  <properties>
+    <maven.compiler.release>21</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+  </properties>
+  <repositories>
+    <repository><id>osgeo</id><url>https://repo.osgeo.org/repository/release/</url></repository>
+    <repository><id>matsim</id><url>https://repo.matsim.org/repository/matsim/</url></repository>
+  </repositories>
+  <dependencies>
+    <dependency><groupId>org.matsim</groupId><artifactId>matsim</artifactId><version>2025.0</version></dependency>
+  </dependencies>
+</project>
