@@ -5,3 +5,5 @@ data/cache/
 __pycache__/
 target/
 node_modules/
+apps/web/public/data/
+dist/

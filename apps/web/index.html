@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <title>台北捷運的一天</title>
+    <meta name="claude:search" content="台北捷運一個平日的模擬重播，深色地圖上有移動的列車與月台人潮。可以播放、拖曳時間、縮放地圖、點選車站與列車，或跟著一位合成旅客。Animated replay of a simulated weekday on the Taipei Metro." />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <main>
+      <canvas id="map" aria-label="捷運地圖：列車與候車人數"></canvas>
+      <header>
+        <h1>台北捷運的一天</h1>
+        <p id="clock">05:55</p>
+        <p id="mood">載入中…</p>
+      </header>
+      <div id="zoom">
+        <button id="zoom-in" aria-label="放大">＋</button>
+        <button id="zoom-out" aria-label="縮小">－</button>
+        <button id="zoom-all" aria-label="看全部路線">⤢</button>
+      </div>
+      <div id="tip" role="status" hidden></div>
+    </main>
+    <aside>
+      <section id="now">
+        <dl>
+          <div><dt>在車上</dt><dd id="aboard">–</dd></div>
+          <div><dt>在月台候車</dt><dd id="waiting">–</dd></div>
+        </dl>
+        <table>
+          <thead><tr><th>路線</th><th>列車</th><th>車上人數</th><th>最滿一班</th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+        <p id="key"><i class="train"></i>列車，白心愈大人愈多 <i class="crowd"></i>月台候車人數</p>
+      </section>
+      <section id="follow">
+        <button id="pick">跟著一位旅客</button>
+        <div id="story" hidden>
+          <h2 id="who"></h2>
+          <ol id="steps"></ol>
+          <button id="drop" class="quiet">不跟了</button>
+        </div>
+        <p id="hint">從約 600 位合成旅客中隨機挑一位，看完他的整趟路。</p>
+      </section>
+      <details>
+        <summary>這可以相信多少？</summary>
+        <ul>
+          <li><b>已檢驗：</b><span id="checked"></span></li>
+          <li><b>僅看方向：</b>車上與月台有多擠。載客量和班距只有概略資料，實際人數可能差很多。</li>
+          <li><b>未驗證：</b>環狀線，以及大坪林、景安、頭前庄。這些站的部分旅次是推估的。</li>
+          <li>這是一個平常平日的模擬，不是即時資料，也不是列車時刻表。所有旅客都是合成的。</li>
+          <li>資料只有每小時的人次，所以人數在整點前後會突然變化，實際上是漸變的。</li>
+          <li>路線以直線連接車站；底圖只有臺北市各區，還沒有新北市。</li>
+        </ul>
+        <p>資料：臺北大眾捷運股份有限公司（2026 年 11 月各站分時進出、站間時間、班距）、臺北市政府民政局（區界），依<a href="https://data.gov.tw/license">政府資料開放授權條款第 1 版</a>使用。</p>
+      </details>
+    </aside>
+    <footer>
+      <button id="play" aria-label="播放">播放</button>
+      <label>速度
+        <select id="speed">
+          <option value="60">1 秒 = 1 分</option>
+          <option value="240" selected>1 秒 = 4 分</option>
+          <option value="900">1 秒 = 15 分</option>
+        </select>
+      </label>
+      <div id="time">
+        <p>捷運系統內的人數<span id="peak"></span></p>
+        <svg id="curve" aria-hidden="true"></svg>
+        <input id="scrub" type="range" step="60" aria-label="時間" />
+      </div>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,2 @@
+// Relative paths, so the page works from any folder.
+export default { base: "./", build: { target: "es2022" } };

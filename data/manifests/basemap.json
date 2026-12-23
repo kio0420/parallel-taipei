@@ -1,0 +1,16 @@
+{
+ "samples": [
+  {
+   "id": "taipei_districts",
+   "file": "taipei_districts.zip",
+   "page": "https://data.gov.tw/dataset/121199",
+   "url": "https://data.taipei/api/dataset/1601ef3a-c253-4988-b047-943d9e786143/resource/d8b7eb29-136f-49fc-b14b-3489d3656122/download",
+   "bytes_requested": null,
+   "bytes": 174449,
+   "sha256": "77bcc347b503b8ff8a43f7e1afaaedb18877a6222282587b145adaba69afd2d9",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "臺北市區界圖，臺北市政府民政局；TWD97 二度分帶座標"
+  }
+ ]
+}

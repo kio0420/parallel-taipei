@@ -3,9 +3,10 @@
 //!     zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json
 //!
 //! Options: --seed N, --sample N (one passenger stands for N people), --gate-s N, --change-s N,
-//! --capacity-percent N, --headway-percent N (0: shortest published, 100: longest), --close LINE_OR_STATION HH:MM HH:MM, --station-hours FILE, --legs FILE
+//! --capacity-percent N, --headway-percent N (0: shortest published, 100: longest), --close LINE_OR_STATION HH:MM HH:MM, --station-hours FILE, --legs FILE, --replay FILE (for the web page)
 
 mod network;
+mod replay;
 
 use std::io::{BufRead, Write};
 
@@ -25,6 +26,7 @@ struct Options {
     close: Vec<(String, Ms, Ms)>,
     station_hours: Option<String>,
     legs: Option<String>,
+    replay: Option<String>,
 }
 
 fn clock(text: &str) -> Result<Ms, String> {
@@ -40,7 +42,8 @@ fn options() -> Result<Options, String> {
     }
     let network = args.next().ok_or("which network file?")?;
     let guesses = Guesses { gate: 2 * MINUTE, change_cost: 2 * MINUTE, capacity_percent: 100, headway_percent: 50 };
-    let mut o = Options { network, seed: 1, sample: 1, guesses, close: Vec::new(), station_hours: None, legs: None };
+    let mut o =
+        Options { network, seed: 1, sample: 1, guesses, close: Vec::new(), station_hours: None, legs: None, replay: None };
     while let Some(name) = args.next() {
         let mut next = || args.next().ok_or(format!("{name} needs a value"));
         let number = |v: String| v.parse::<u64>().map_err(|_| format!("{v} is not a whole number"));
@@ -52,6 +55,7 @@ fn options() -> Result<Options, String> {
             "--capacity-percent" => o.guesses.capacity_percent = number(next()?)? as usize,
             "--headway-percent" => o.guesses.headway_percent = number(next()?)?.min(100),
             "--close" => o.close.push((next()?, clock(&next()?)?, clock(&next()?)?)),
+            "--replay" => o.replay = Some(next()?),
             "--legs" => o.legs = Some(next()?),
             "--station-hours" => o.station_hours = Some(next()?),
             _ => return Err(format!("unknown option {name}")),
@@ -127,7 +131,8 @@ fn percentile(sorted: &[Ms], percent: usize) -> f64 {
 fn run() -> Result<(), String> {
     let o = options()?;
     let text = std::fs::read_to_string(&o.network).map_err(|e| format!("{}: {e}", o.network))?;
-    let metro = build(&serde_json::from_str(&text).map_err(|e| e.to_string())?, o.guesses, o.sample)?;
+    let file: network::File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let metro = build(&file, o.guesses, o.sample)?;
     let mut closures = Vec::new();
     for (name, from, until) in &o.close {
         let line = metro.line(name).map(Closed::Line);
@@ -155,7 +160,11 @@ fn run() -> Result<(), String> {
     let (mut waits, mut trips, mut changes) = (Vec::new(), Vec::new(), 0usize);
     let mut ever_left_behind = vec![false; people.len()];
     let line_of = |t: usize| route_of(t).line;
+    let mut recorder = o.replay.as_ref().map(|_| replay::Recorder::new(&metro, &people, 600));
     simulate_rail(rail, &people, &closures, |r| {
+        if let Some(recorder) = &mut recorder {
+            recorder.record(&metro, &r);
+        }
         let hour = (r.time / HOUR) as usize;
         match r.step {
             Step::Enter(s) => entered[s][hour] += 1,
@@ -251,6 +260,17 @@ fn run() -> Result<(), String> {
                     .map_err(|e| e.to_string())?;
             }
         }
+    }
+    if let (Some(path), Some(recorder)) = (&o.replay, recorder) {
+        if o.sample != 1 {
+            return Err("--replay shows real numbers of people: leave out --sample".into());
+        }
+        let names = file.lines.iter().map(|(id, name)| (id.clone(), json!(name))).collect();
+        let mut day = recorder.finish(&metro, &people, &legs, &names);
+        day["report"] = report.clone();
+        let spots = file.stations.values().map(|s| json!([s["name"], s["lon"], s["lat"]])).collect::<Vec<_>>();
+        day["stations"] = json!(spots);
+        std::fs::write(path, day.to_string()).map_err(|e| format!("{path}: {e}"))?;
     }
     println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
     Ok(())
