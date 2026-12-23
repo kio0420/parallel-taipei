@@ -1,0 +1,100 @@
+{
+ "samples": [
+  {
+   "id": "bus_blob_GetRoute",
+   "file": "blobbus_GetRoute.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/blobbus/GetRoute.gz",
+   "bytes_requested": null,
+   "bytes": 77059,
+   "sha256": "2e4c5171c324c0480cb8fcfb63bed1017fb59114f14bed360cf3ce147a84a35a",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "路線、附屬路線、業者；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_blob_GetStop",
+   "file": "blobbus_GetStop.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/blobbus/GetStop.gz",
+   "bytes_requested": null,
+   "bytes": 1419371,
+   "sha256": "206b442f0cea6481785545d21d5c9676d43664d23fd01c6086f12f0701664e24",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "站牌、站序、座標；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_blob_GetTimeTable",
+   "file": "blobbus_GetTimeTable.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/blobbus/GetTimeTable.gz",
+   "bytes_requested": null,
+   "bytes": 194626,
+   "sha256": "2c74d256a61f845a312579caa040cdf767698971c30892bf0b399ce0e18e2b58",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "起點發車時刻；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_blob_GetSemiTimeTable",
+   "file": "blobbus_GetSemiTimeTable.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/blobbus/GetSemiTimeTable.gz",
+   "bytes_requested": null,
+   "bytes": 19466,
+   "sha256": "9f569b68b98cb5b6913284f2a13424f1b69867bb3f35056a9d5863e89d05c458",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "分時段班距；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_ntpc_GetRoute",
+   "file": "ntpcbus_GetRoute.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/ntpcbus/GetRoute.gz",
+   "bytes_requested": null,
+   "bytes": 98738,
+   "sha256": "db21eb2c8057f0eae6a7f6f19740cb010c60eba1193e50a8dd7a978ab1bd5d52",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "路線、附屬路線、業者；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_ntpc_GetStop",
+   "file": "ntpcbus_GetStop.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/ntpcbus/GetStop.gz",
+   "bytes_requested": null,
+   "bytes": 1490075,
+   "sha256": "d9a7be7ff73c3980c07867f87ff5378e230c1397bfbde6396f9a1eb0036d31ea",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "站牌、站序、座標；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_ntpc_GetTimeTable",
+   "file": "ntpcbus_GetTimeTable.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/ntpcbus/GetTimeTable.gz",
+   "bytes_requested": null,
+   "bytes": 207531,
+   "sha256": "6a6af6c9ce8da059d1c973f9e31b1c5ad03726edc8bac97d1841ccac0e85d7b9",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "起點發車時刻；每日更新，雜湊會變"
+  },
+  {
+   "id": "bus_ntpc_GetSemiTimeTable",
+   "file": "ntpcbus_GetSemiTimeTable.json.gz",
+   "page": "https://tcgbusfs.blob.core.windows.net/",
+   "url": "https://tcgbusfs.blob.core.windows.net/ntpcbus/GetSemiTimeTable.gz",
+   "bytes_requested": null,
+   "bytes": 20995,
+   "sha256": "94730e87f7aeb556edc665da5d9de561c38c26adfda092b6abbd83dc0d0b69af",
+   "downloaded": "2026-12-23",
+   "licence": "政府資料開放授權條款第 1 版（依 taipei-bus-pulse README，本次未另查）",
+   "note": "分時段班距；每日更新，雜湊會變"
+  }
+ ]
+}
