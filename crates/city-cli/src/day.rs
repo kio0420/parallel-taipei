@@ -4,7 +4,7 @@
 
 use std::io::Write;
 
-use city_core::{Closure, Guide, Mode, Ms, Network, Search};
+use city_core::{Closure, Guide, Mode, Ms, Network, Profile, Search};
 use city_people::{populate, Citizen, Guesses, Kind, Role};
 use city_trips::{
     borrow, choose, equip, learn, metres, shared, tune, Belongings, BikeRide, Drive, Grid, Learning, Leg, Option_, Owned,
@@ -422,10 +422,25 @@ fn percent(part: f64, all: f64) -> f64 {
     (part / all.max(1e-9) * 1000.0).round() / 10.0
 }
 
+/// Hours in which buses were watched: 07:00-09:30, 12:00-13:00, 17:00-19:30.
+const WATCHED: [(&str, u64, u64); 3] = [("am", 420, 570), ("noon", 720, 780), ("pm", 1020, 1170)];
+
+/// Mean milliseconds on every link by car in those hours, in the order of `roads::links`.
+fn write_times(path: &str, known: &Profile, links: usize) -> Result<(), String> {
+    let mean = |l, from: u64, until: u64| {
+        // In the middle of each quarter of an hour.
+        let all: Vec<Ms> = (from..until).step_by(15).map(|m| known.time(Mode::Car, l, m * 60_000 + 450_000)).collect();
+        all.iter().sum::<Ms>() / all.len() as Ms
+    };
+    let all: serde_json::Map<String, Value> =
+        WATCHED.iter().map(|&(name, a, b)| (name.into(), (0..links).map(|l| mean(l, a, b)).collect())).collect();
+    std::fs::write(path, Value::from(all).to_string()).map_err(|e| format!("{path}: {e}"))
+}
+
 pub fn run(args: &[String]) -> Result<(), String> {
     let [zones_path, roads_path, modes_path, options @ ..] = args else {
         return Err(
-            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--trips FILE] [--metro-od FILE]"
+            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--signal SECONDS] [--capacity PERCENT] [--road-times FILE] [--trips FILE] [--metro-od FILE]"
                 .into(),
         );
     };
@@ -435,6 +450,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut rules = Rules::default();
     let mut learning: Option<Learning> = None;
     let mut close = None;
+    let mut wear = roads::Wear::default();
+    let mut times_path = None;
     for pair in options.chunks(2) {
         let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
         let number = || value.parse::<f64>().map_err(|_| format!("{name}: {value} is not a number"));
@@ -444,6 +461,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--learn" => learning = Some(Learning { most: number()? as usize, ..learning.unwrap_or_default() }),
             "--close" => close = Some(value.clone()),
             "--newest" => learning = Some(Learning { newest: number()? as u64, ..learning.unwrap_or_default() }),
+            "--signal" => wear.signal_s = number()? as u64,
+            "--capacity" => wear.capacity_percent = number()? as u64,
+            "--road-times" => times_path = Some(value.clone()),
             "--trips" => trips_path = Some(value.clone()),
             "--metro-od" => od_path = Some(value.clone()),
             "--value-of-time" => prices.value_of_time = number()? as u32,
@@ -472,7 +492,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     step("people and what they own");
 
     // The city.
-    let drive = Network::new(network.points.len(), roads::links(&network)?)?;
+    let drive = Network::new(network.points.len(), roads::links(&network, wear)?)?;
     let closures = close.map_or(Ok(Vec::new()), |c| roads::closing(&network, &c))?;
     let walk = Network::new(network.points.len(), roads::footways(&network)?)?;
     let middle = (0..points.len()).min_by_key(|&i| metres(points[i], spot(121.517, 25.047))).ok_or("no points")?;
@@ -661,10 +681,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             let place = Place { net: &drive, guides: [&city.guides[0], &city.guides[1]], traffic, closures };
             learn(&place, &mut choices, &stages, &weights, &prices.taste, plans, how, |r| step(&in_words(r)))
         };
-        rounds = repeat(&mut plans, &[])?;
+        let known;
+        (rounds, known) = repeat(&mut plans, &[])?;
+        if let Some(path) = &times_path {
+            write_times(path, &known, drive.links().len())?;
+        }
         if !closures.is_empty() {
             step("the roads close, and nobody was told");
-            after = repeat(&mut plans, &closures)?;
+            after = repeat(&mut plans, &closures)?.0;
         }
         way = plans.way;
         for (c, leg) in cost.iter_mut().zip(choices.iter().flat_map(|t| &t.legs)) {

@@ -30,18 +30,43 @@ pub struct File {
     roads: Vec<Road>,
 }
 
-pub fn links(file: &File) -> Result<Vec<Link>, String> {
+/// What the map does not say about roads.
+#[derive(Clone, Copy, Debug)]
+pub struct Wear {
+    /// Mean seconds lost at a traffic signal, waiting and starting again. Also at night.
+    pub signal_s: u64,
+    /// Percent of the vehicles per hour of the road class.
+    pub capacity_percent: u64,
+}
+
+impl Default for Wear {
+    fn default() -> Self {
+        Wear { signal_s: 0, capacity_percent: 100 }
+    }
+}
+
+/// A junction of wide roads is several points on the map, with signals at each. The short links
+/// between them belong to the same stop.
+const INSIDE_JUNCTION_MM: u64 = 40_000;
+
+/// One link for each direction in which somebody may drive, in the order of the file.
+pub fn links(file: &File, wear: Wear) -> Result<Vec<Link>, String> {
     let mut out = Vec::new();
     for (a, b, length, class, _, _, along, against, _) in &file.roads {
         let per_lane = file.classes.get(*class).ok_or(format!("no class {class}"))?.1;
         for (from, to, side) in [(*a, *b, along), (*b, *a, against)] {
             if let MaybeSide::Open((lanes, kmh, who)) = *side {
+                let length_mm = length * 100;
+                let signal = length_mm >= INSIDE_JUNCTION_MM && file.points.get(to).is_some_and(|p| p.2 > 0);
+                // The delay is spread over the link: length / (length / speed + delay).
+                let delay = if signal { wear.signal_s } else { 0 };
+                let speed = kmh * 1_000_000;
                 out.push(Link {
                     from,
                     to,
-                    length_mm: length * 100,
-                    speed_mm_s: (kmh * 1_000_000).div_ceil(3600),
-                    per_hour: per_lane * lanes,
+                    length_mm,
+                    speed_mm_s: (length_mm * speed).div_ceil(length_mm * 3600 + delay * speed).max(1),
+                    per_hour: (per_lane * lanes * wear.capacity_percent / 100).max(1),
                     lanes,
                     cars: who & 1 > 0,
                     motorcycles: who & 2 > 0,
@@ -111,7 +136,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let [path, trips, seed] = args else { return Err("usage: city-cli roads NETWORK.json TRIPS SEED".into()) };
     let number = |v: &String| v.parse::<u64>().map_err(|_| format!("{v} is not a whole number"));
     let file = read(path)?;
-    let links = links(&file)?;
+    let links = links(&file, Wear::default())?;
     let net = Network::new(file.points.len(), links)?;
     let mut random = Random(number(seed)?);
     let mut some = |mode: Mode| loop {
@@ -151,6 +176,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn signals_cost_time_but_only_once_at_a_wide_junction() {
+        let file: File = serde_json::from_str(
+            r#"{"classes": [["primary", 1500]], "points": [[121.5, 25.0, 0], [121.6, 25.0, 1], [121.7, 25.0, 1]],
+                "roads": [[0, 1, 5000, 0, -1, 0, [2, 36, 3], [2, 36, 3], []], [1, 2, 200, 0, -1, 0, [2, 36, 3], 0, []]]}"#,
+        )
+        .unwrap();
+        let took = |signal_s| {
+            let all = links(&file, Wear { signal_s, capacity_percent: 80 }).unwrap();
+            all.iter().map(|l| ((l.free_flow() + 500) / 1000, l.per_hour)).collect::<Vec<_>>()
+        };
+        assert_eq!(took(0), [(50, 2400), (50, 2400), (2, 2400)]);
+        assert_eq!(took(15), [(65, 2400), (50, 2400), (2, 2400)], "towards the signal, not away from it");
+    }
+
+    #[test]
     fn people_walk_both_ways_but_never_on_fast_roads() {
         let file: File = serde_json::from_str(
             r#"{"classes": [["motorway", 2000], ["trunk_link", 1500], ["residential", 600]], "names": ["橋"], "points": [[121.5, 25.0, 0], [121.6, 25.0, 0]],
@@ -159,7 +199,7 @@ mod tests {
         .unwrap();
         let got: Vec<_> = footways(&file).unwrap().iter().map(|l| (l.from, l.to, l.length_mm)).collect();
         assert_eq!(got, [(0, 1, 30_000), (1, 0, 30_000)]);
-        assert_eq!(links(&file).unwrap().len(), 3, "vehicles may only go along, not against");
+        assert_eq!(links(&file, Wear::default()).unwrap().len(), 3, "vehicles may only go along, not against");
         let closed = closing(&file, "橋@07:30-22:00").unwrap();
         assert_eq!(closed.iter().map(|c| (c.link, c.from, c.until)).collect::<Vec<_>>(), [(2, 27_000_000, 79_200_000)]);
         for bad in ["橋", "河@07:00-08:00", "橋@08:00-07:00", "橋@7-8"] {
