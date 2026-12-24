@@ -1,0 +1,6 @@
+{"single_leg_am_range_percent": {"100": [0.1, 26.2]},
+ "runs": [
+  {"each_stands_for": 100, "seed": 1, "closed": false, "rounds": 24, "stable": true, "minutes": 23.3, "minutes_when_empty": 14.9, "vehicles_10k": 529.2, "car_percent": 14.1, "motorcycle_percent": 24.8, "transit_percent": 22.2, "walk_percent": 24.6, "metro_10k": 179.2, "bikes_10k": 22.5, "no_bike_percent": 42.0, "commute_misplaced_percent": 9.1, "am_kmh": 19.1, "noon_kmh": 22.7, "pm_kmh": 20.2},
+  {"each_stands_for": 100, "seed": 2, "closed": false, "rounds": 26, "stable": true, "minutes": 23.3, "minutes_when_empty": 14.9, "vehicles_10k": 524.9, "car_percent": 13.9, "motorcycle_percent": 24.7, "transit_percent": 22.3, "walk_percent": 24.7, "metro_10k": 183.1, "bikes_10k": 23.6, "no_bike_percent": 41.9, "commute_misplaced_percent": 8.7, "am_kmh": 19.2, "noon_kmh": 22.8, "pm_kmh": 20.6},
+  {"each_stands_for": 10, "seed": 1, "closed": false, "rounds": 25, "stable": true, "minutes": 19.6, "minutes_when_empty": 14.7, "vehicles_10k": 525.9, "car_percent": 13.8, "motorcycle_percent": 24.8, "transit_percent": 22.5, "walk_percent": 24.6, "metro_10k": 182.7, "bikes_10k": 23.3, "no_bike_percent": 28.4, "commute_misplaced_percent": 8.5, "am_kmh": 19.8, "noon_kmh": 22.8, "pm_kmh": 21.9}
+]}

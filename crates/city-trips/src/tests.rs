@@ -266,9 +266,15 @@ fn toy_morning(net: &Network, n: u64, metro: f32) -> (Vec<Tour>, Vec<Stage>, Pla
     (tours, (0..n).map(stage).collect(), plans)
 }
 
-fn repeat(net: &Network, closures: &[Closure], day: &mut (Vec<Tour>, Vec<Stage>, Plans), how: &Learning) -> Vec<Round> {
+type Day = (Vec<Tour>, Vec<Stage>, Plans);
+
+fn repeat(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning) -> Vec<Round> {
+    repeat_with(net, closures, day, how, Traffic::default())
+}
+
+fn repeat_with(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning, traffic: Traffic) -> Vec<Round> {
     let (car, motorcycle) = (Guide::new(net, Mode::Car, 0, 2), Guide::new(net, Mode::Motorcycle, 0, 2));
-    let place = Place { net, guides: [&car, &motorcycle], traffic: Traffic::default(), closures };
+    let place = Place { net, guides: [&car, &motorcycle], traffic, closures };
     learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, |_| {}).unwrap().0
 }
 
@@ -337,6 +343,34 @@ fn a_closure_hurts_more_on_the_first_day_than_once_everybody_knows() {
     let (surprise, known) = (rounds[0].minutes, rounds.last().unwrap().minutes);
     assert!(usual < known && known + 1.0 < surprise, "usual {usual}, first day {surprise}, later {known}");
     assert!(day.2.roads.iter().all(|r| !r.contains(&1)), "nobody plans to use it any more");
+}
+
+#[test]
+fn one_in_ten_and_one_in_a_hundred_agree_on_what_a_closure_does() {
+    // 9,000 cars in an hour, of which 900 or 90 are simulated.
+    let net = Network::new(
+        4,
+        vec![
+            street(0, 1, 5_000, 36_000),
+            street(1, 2, 10_000, 8_000),
+            street(0, 2, 25_000, 8_000),
+            street(2, 3, 1_000, 36_000),
+            street(1, 2, 60_000, 12_000),
+        ],
+    )
+    .unwrap();
+    let closed = [Closure { link: 1, from: 0, until: 100_000_000 }];
+    let how = Learning { modes: false, ..Learning::default() };
+    let minutes = [10, 100].map(|scale| {
+        let traffic = Traffic { scale, credit_percent: 100, squeeze: Some(10_000), ..Traffic::default() };
+        let mut day = toy_morning(&net, 9_000 / scale, NO);
+        let usual = repeat_with(&net, &[], &mut day, &how, traffic).last().unwrap().minutes;
+        let rounds = repeat_with(&net, &closed, &mut day, &how, traffic);
+        [usual, rounds[0].minutes, rounds.last().unwrap().minutes]
+    });
+    for [usual, surprise, known] in minutes {
+        assert!(usual + 1.0 < known && known + 1.0 < surprise, "{minutes:?}");
+    }
 }
 
 #[test]
