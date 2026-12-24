@@ -354,3 +354,40 @@ fn who_has_to_be_there_sets_out_earlier_when_it_takes_longer() {
     assert!(rounds[0].minutes > 10.0 && rounds.last().unwrap().minutes < rounds[0].minutes);
     assert!(first < 32_400_000 - 600_000, "{first}");
 }
+
+#[test]
+fn parking_and_money_count_and_a_closed_town_leaves_only_the_metro() {
+    let net =
+        Network::new(4, vec![street(0, 1, 1_000, 72_000), street(1, 2, 1_000, 72_000), street(2, 3, 1_000, 72_000)]).unwrap();
+    let mut day = toy_morning(&net, 2_000, 20.0);
+    for s in &mut day.1 {
+        s.drives[0] = Some(Drive { way: Way::Car, extra: 15.0, park: 480_000 });
+        (s.at, s.to_be_there) = (32_400_000 + s.at / 10, true);
+    }
+    let how = Learning { first: 100.0, most: 2, ..Learning::default() };
+    repeat(&net, &[], &mut day, &how);
+    for ((tour, stage), (way, start)) in day.0.iter().zip(&day.1).zip(day.2.way.iter().zip(&day.2.start)) {
+        // Five minutes on the empty road and 15 more.
+        assert!((tour.legs[0].options[Way::Car as usize].minutes - 20.0).abs() < 0.2);
+        assert!(*way != Way::Car || (stage.at - 480_000 - 300_000).abs_diff(*start) < 15_000, "8 minutes to park");
+    }
+    let shut = [Closure { link: 1, from: 0, until: 200_000_000 }];
+    let last = repeat(&net, &shut, &mut day, &how).pop().unwrap();
+    assert!((last.shares[Way::Transit as usize] - 100.0).abs() < 1e-6 && last.drivers == 0);
+}
+
+#[test]
+fn older_days_are_remembered() {
+    let net = Network::new(
+        4,
+        vec![street(0, 1, 100, 3_600), street(1, 2, 1_000, 600), street(1, 2, 4_000, 1_500), street(2, 3, 100, 3_600)],
+    )
+    .unwrap();
+    let run = |newest| {
+        let mut day = toy_morning(&net, 1_800, NO);
+        repeat(&net, &[], &mut day, &Learning { modes: false, most: 6, newest, ..Learning::default() })
+    };
+    let (all, some) = (run(100), run(30));
+    assert_eq!(all[0], some[0], "one day known");
+    assert_ne!(all[1].gap, some[1].gap);
+}

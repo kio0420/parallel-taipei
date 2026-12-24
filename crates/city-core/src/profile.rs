@@ -105,3 +105,67 @@ impl Profile {
         way.iter().try_fold(0, |t: Ms, &l| t.checked_add(self.time(mode, l, start + t)))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Link;
+
+    const MINUTE: Ms = 60_000;
+
+    /// One link of 100.05 s; a car enters at 0:20 and needs an hour, a motorcycle at 0:20 and is quick.
+    fn seen(closures: &[Closure]) -> Profile {
+        let link = Link {
+            from: 0,
+            to: 1,
+            length_mm: 1_000_500,
+            speed_mm_s: 10_000,
+            per_hour: 600,
+            lanes: 1,
+            cars: true,
+            motorcycles: true,
+        };
+        let net = Network::new(2, vec![link]).unwrap();
+        let trips = [Mode::Car, Mode::Motorcycle].map(|mode| Trip { depart: 0, mode, origin: 0, dest: 0 });
+        let mut watch = Watch::new(&net, 2);
+        for (vehicle, kind, time) in [
+            (0, Kind::Enter(0), 20 * MINUTE),
+            (1, Kind::Enter(0), 20 * MINUTE),
+            (1, Kind::Leave(0), 20 * MINUTE + 100_050),
+            (0, Kind::Leave(0), 80 * MINUTE),
+        ] {
+            watch.see(&Record { time, vehicle, kind }, &trips);
+        }
+        watch.profile(&net, closures)
+    }
+
+    #[test]
+    fn a_jam_is_remembered_and_wears_off() {
+        let p = seen(&[]);
+        let car = |minute: Ms| p.time(Mode::Car, 0, minute * MINUTE);
+        // In the middle of each quarter of an hour.
+        assert_eq!(car(7), 100_050);
+        assert_eq!(p.time(Mode::Car, 0, 22 * MINUTE + 30_000), 60 * MINUTE);
+        assert_eq!(p.time(Mode::Car, 0, 37 * MINUTE + 30_000), 45 * MINUTE, "the road is still full");
+        assert_eq!(p.time(Mode::Car, 0, 30 * MINUTE), 52 * MINUTE + 30_000, "half way between");
+        assert_eq!(car(200), 100_050);
+        for m in 23..200 {
+            assert!(car(m) <= car(m + 1) + MINUTE, "leaving a minute later must not get out sooner, at {m}");
+        }
+        // The motorcycle passed; and nothing is ever quicker than an empty road.
+        assert_eq!(p.time(Mode::Motorcycle, 0, 22 * MINUTE + 30_000), 100_050);
+    }
+
+    #[test]
+    fn new_days_are_mixed_with_old_ones_and_closed_stays_closed() {
+        let mut p = seen(&[]);
+        let quiet = Profile { times: [vec![100_050; BINS], vec![100_050; BINS]] };
+        p.blend(&quiet, 30);
+        assert_eq!(p.time(Mode::Car, 0, 22 * MINUTE + 30_000), (3_600_000 * 30 + 100_050 * 70) / 100);
+        let mut shut = seen(&[Closure { link: 0, from: 60 * MINUTE, until: 90 * MINUTE }]);
+        shut.blend(&quiet, 30);
+        assert_eq!(shut.time(Mode::Car, 0, 70 * MINUTE), Ms::MAX);
+        assert_eq!(shut.along(Mode::Car, &[0, 0], 59 * MINUTE), None);
+        assert!(shut.along(Mode::Motorcycle, &[0, 0], 100 * MINUTE).is_some());
+    }
+}
