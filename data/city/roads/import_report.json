@@ -1,0 +1,231 @@
+{
+ "input_sha256": "17325560ef4bfb8bab2c470b5ccbee0e10be179517140703788a35764012d357",
+ "ways_read": 202830,
+ "ways_for_vehicles": 106560,
+ "points": 115968,
+ "roads": 160862,
+ "links": 286288,
+ "signals_on_network": 10244,
+ "speed_when_missing": {
+  "primary": 50,
+  "tertiary": 50,
+  "motorway": 100,
+  "residential": 30,
+  "motorway_link": 50,
+  "secondary": 50,
+  "unclassified": 30,
+  "primary_link": 40,
+  "trunk": 70,
+  "trunk_link": 40,
+  "service": 30,
+  "secondary_link": 40,
+  "tertiary_link": 50
+ },
+ "lanes_per_direction_when_missing": {
+  "living_street, one-way": 2,
+  "living_street, two-way": 1,
+  "motorway, one-way": 3,
+  "motorway_link, one-way": 1,
+  "motorway_link, two-way": 1,
+  "primary, one-way": 2,
+  "primary, two-way": 1,
+  "primary_link, one-way": 1,
+  "primary_link, two-way": 1,
+  "residential, one-way": 1,
+  "residential, two-way": 1,
+  "secondary, one-way": 2,
+  "secondary, two-way": 1,
+  "secondary_link, one-way": 1,
+  "secondary_link, two-way": 1,
+  "service, one-way": 1,
+  "service, two-way": 1,
+  "tertiary, one-way": 2,
+  "tertiary, two-way": 1,
+  "tertiary_link, one-way": 1,
+  "tertiary_link, two-way": 1,
+  "trunk, one-way": 2,
+  "trunk, two-way": 1,
+  "trunk_link, one-way": 1,
+  "trunk_link, two-way": 1,
+  "unclassified, one-way": 2,
+  "unclassified, two-way": 1
+ },
+ "km": {
+  "motorway": {
+   "read": 486.3,
+   "kept": 389.2,
+   "speed_guessed": 0.0,
+   "lanes_guessed": 0.0,
+   "motorcycles_untagged": 1.0
+  },
+  "motorway_link": {
+   "read": 220.9,
+   "kept": 198.6,
+   "speed_guessed": 0.46,
+   "lanes_guessed": 0.21,
+   "motorcycles_untagged": 0.97
+  },
+  "trunk": {
+   "read": 332.0,
+   "kept": 308.8,
+   "speed_guessed": 0.31,
+   "lanes_guessed": 0.2,
+   "motorcycles_untagged": 0.95
+  },
+  "trunk_link": {
+   "read": 136.5,
+   "kept": 134.0,
+   "speed_guessed": 0.77,
+   "lanes_guessed": 0.32,
+   "motorcycles_untagged": 0.97
+  },
+  "primary": {
+   "read": 1136.4,
+   "kept": 1120.2,
+   "speed_guessed": 0.69,
+   "lanes_guessed": 0.53,
+   "motorcycles_untagged": 0.98
+  },
+  "primary_link": {
+   "read": 31.8,
+   "kept": 30.0,
+   "speed_guessed": 0.62,
+   "lanes_guessed": 0.35,
+   "motorcycles_untagged": 0.94
+  },
+  "secondary": {
+   "read": 1019.8,
+   "kept": 1017.2,
+   "speed_guessed": 0.76,
+   "lanes_guessed": 0.53,
+   "motorcycles_untagged": 0.96
+  },
+  "secondary_link": {
+   "read": 36.3,
+   "kept": 36.3,
+   "speed_guessed": 0.73,
+   "lanes_guessed": 0.44,
+   "motorcycles_untagged": 0.89
+  },
+  "tertiary": {
+   "read": 2343.5,
+   "kept": 2332.4,
+   "speed_guessed": 0.9,
+   "lanes_guessed": 0.69,
+   "motorcycles_untagged": 0.99
+  },
+  "tertiary_link": {
+   "read": 28.9,
+   "kept": 28.9,
+   "speed_guessed": 0.92,
+   "lanes_guessed": 0.55,
+   "motorcycles_untagged": 0.94
+  },
+  "unclassified": {
+   "read": 2979.4,
+   "kept": 2954.5,
+   "speed_guessed": 0.96,
+   "lanes_guessed": 0.89,
+   "motorcycles_untagged": 1.0
+  },
+  "residential": {
+   "read": 3569.2,
+   "kept": 3559.1,
+   "speed_guessed": 0.96,
+   "lanes_guessed": 0.91,
+   "motorcycles_untagged": 1.0
+  },
+  "living_street": {
+   "read": 34.5,
+   "kept": 34.1,
+   "speed_guessed": 1.0,
+   "lanes_guessed": 0.97,
+   "motorcycles_untagged": 1.0
+  },
+  "service": {
+   "read": 7816.6,
+   "kept": 5710.0,
+   "speed_guessed": 0.99,
+   "lanes_guessed": 0.99,
+   "motorcycles_untagged": 0.99
+  }
+ },
+ "notes": {
+  "motorcycles_unknown_taken_as_banned": 3294,
+  "odd_lanes_rounded_down": 214,
+  "oneway_implied": 15,
+  "oneway_unclear": 2
+ },
+ "ramps_opened_to_motorcycles_m": {
+  "五股二交流道": 87,
+  "民生路入口匝道": 75,
+  "中正橋入口匝道": 70,
+  "板橋一交流道": 61,
+  "大直出口匝道": 35,
+  "西藏路入口匝道": 30,
+  "大業路出口匝道": 19,
+  "縣民大道入口匝道": 18,
+  "長安東路入口匝道": 18,
+  "七堵一交流道": 16,
+  "忠孝東路出口匝道": 15,
+  "忠孝東路入口匝道": 14,
+  "民生路出口匝道": 13,
+  "民族東路出口匝道": 12,
+  "重慶北路出口匝道": 12,
+  "觀音山交流道": 10,
+  "None": 10,
+  "七堵二交流道": 7,
+  "土城一交流道": 7,
+  "華中橋出口匝道": 5,
+  "大直入口匝道": 5
+ },
+ "motorcycle_lanes_dropped_m": {
+  "機慢車專用道": 1609,
+  "機車專用道": 1299,
+  "(機慢車專用道)": 1080,
+  "機車堤外便道": 880,
+  "None": 227
+ },
+ "main_roads_dropped_m": {
+  "五股楊梅高架道路 (motorway)": 52235,
+  "蔣渭水高速公路 (motorway)": 17670,
+  "西部濱海快速公路 (trunk)": 12549,
+  "福爾摩沙高速公路 (motorway)": 12300,
+  "東西向快速公路 觀音大溪線 (trunk)": 10684,
+  "機場系統交流道 (motorway_link)": 10414,
+  "中山高速公路 (motorway)": 7921,
+  "水田道路 (tertiary)": 6335,
+  "機場支線 (motorway)": 6170,
+  "大溪交流道 (motorway_link)": 5458,
+  "五濱路一段 (primary)": 3798,
+  "西部濱海公路 (primary)": 2997,
+  "None (motorway_link)": 2796,
+  "None (secondary)": 2554,
+  "環中東路 (tertiary)": 2107,
+  "None (primary)": 1918,
+  "泰山轉接道 (motorway_link)": 1881,
+  "冬山路三段 (primary)": 1827,
+  "羅東交流道 (motorway_link)": 1774,
+  "南青路 (primary_link)": 1682,
+  "三民路一段 (primary)": 1560,
+  "None (trunk_link)": 1333,
+  "中華路一段 (primary)": 1304,
+  "航翔路 (tertiary)": 1017,
+  "大溪端 (trunk_link)": 896,
+  "中興路九龍段 (primary)": 886,
+  "南青路 (primary)": 806,
+  "桃園環線 (motorway)": 805,
+  "快速路一段 (primary)": 675,
+  "中興路 (tertiary)": 610,
+  "羅斯福路大客車專用道 (primary)": 506,
+  "臨港大道 (tertiary)": 435,
+  "航勤北路 (tertiary)": 340,
+  "洛陽停車場出口匝道 (trunk_link)": 250,
+  "None (tertiary)": 200,
+  "洛陽停車場入口匝道 (trunk_link)": 104,
+  "None (primary_link)": 66,
+  "水田大橋 (tertiary)": 51,
+  "None (tertiary_link)": 34,
+  "新生南路三段 (secondary)": 9
+ }
+}

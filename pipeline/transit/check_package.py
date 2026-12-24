@@ -1,4 +1,4 @@
-"""Consistency of the committed metro and bus packages. Run after rebuilding it; CI runs it too.
+"""Consistency of the committed metro, bus and road packages. Run after rebuilding it; CI runs it too.
 
     python3 pipeline/transit/check_package.py
 """
@@ -12,6 +12,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[2] / "data" / "city" / "metro"
 BUS = PACKAGE.parent / "bus" / "network.json.gz"
 BUS_TIMES = BUS.parent / "times.json.gz"
+ROADS = PACKAGE.parent / "roads" / "network.json.gz"
 
 
 def network_problems(net: dict) -> list[str]:
@@ -99,6 +100,43 @@ def bus_time_problems(net: dict, times: dict) -> list[str]:
     return out
 
 
+def road_problems(net: dict) -> list[str]:
+    out = []
+    n = len(net["points"])
+    ways = {(name, bit): defaultdict(list) for name in ("cars", "motorcycles") for bit in (False, True)}
+    used: dict[str, set] = {"cars": set(), "motorcycles": set()}
+    for i, (a, b, length, kind, name, _, *sides, shape) in enumerate(net["roads"]):
+        if not (0 <= a < n and 0 <= b < n and length > 0 and 0 <= kind < len(net["classes"]) and -1 <= name < len(net["names"]) and len(shape) % 2 == 0):
+            out.append(f"road {i}: does not fit the lists")
+            continue
+        if not any(sides):
+            out.append(f"road {i}: open in no direction")
+        for (s, t), side in zip(((a, b), (b, a)), sides):
+            if not side:
+                continue
+            if not (1 <= side[0] <= 10 and 5 <= side[1] <= 110 and 1 <= side[2] <= 3):
+                out.append(f"road {i}: bad lanes, speed or mode")
+            for mode, bit in (("cars", 1), ("motorcycles", 2)):
+                if side[2] & bit:
+                    ways[mode, False][s].append(t)
+                    ways[mode, True][t].append(s)
+                    used[mode] |= {s, t}
+    for mode, points in used.items():
+        reached = []
+        for back in (False, True):
+            seen = set(list(points)[:1])
+            todo = list(seen)
+            while todo:
+                for q in ways[mode, back].get(todo.pop(), ()):
+                    if q not in seen:
+                        seen.add(q)
+                        todo.append(q)
+            reached.append(seen)
+        if cut := points - (reached[0] & reached[1]):
+            out.append(f"{mode} cannot get everywhere: {min(len(cut), len(points) - len(cut))} of {len(points)} points are cut off")
+    return out
+
+
 def main() -> int:
     net = json.loads((PACKAGE / "network.json").read_text("utf-8"))
     problems = network_problems(net)
@@ -110,7 +148,8 @@ def main() -> int:
         problems.append("a day is used for both calibration and validation")
     bus, times = (json.loads(gzip.decompress(f.read_bytes())) for f in (BUS, BUS_TIMES))
     problems += [f"bus: {p}" for p in bus_problems(bus) + bus_time_problems(bus, times)]
-    print("\n".join(problems) or "metro and bus packages are consistent")
+    problems += [f"roads: {p}" for p in road_problems(json.loads(gzip.decompress(ROADS.read_bytes())))]
+    print("\n".join(problems) or "metro, bus and road packages are consistent")
     return 1 if problems else 0
 
 

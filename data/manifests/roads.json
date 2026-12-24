@@ -1,0 +1,25 @@
+{
+ "samples": [],
+ "extracts": [
+  {
+   "id": "osm_highways",
+   "file": "osm_highways.parquet",
+   "page": "https://openstreetmap.us/our-work/layercake/",
+   "url": "https://data.openstreetmap.us/layercake/highways.parquet",
+   "script": "pipeline/roads/fetch_osm.py",
+   "bbox": [
+    121.25,
+    24.66,
+    122.02,
+    25.31
+   ],
+   "source_last_modified": "2026-12-13",
+   "newest_edit": "2026-12-03",
+   "bytes": 25431149,
+   "sha256": "17325560ef4bfb8bab2c470b5ccbee0e10be179517140703788a35764012d357",
+   "downloaded": "2026-12-24",
+   "licence": "ODbL 1.0, © OpenStreetMap contributors",
+   "note": "來源整檔 29 GB，只讀取需要的部分；雜湊是截取後的檔案"
+  }
+ ]
+}
