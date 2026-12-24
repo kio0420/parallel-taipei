@@ -4,16 +4,16 @@
 
 use std::io::Write;
 
-use city_core::{Guide, Mode, Network, Search};
+use city_core::{Closure, Guide, Mode, Ms, Network, Search};
 use city_people::{populate, Citizen, Guesses, Kind, Role};
 use city_trips::{
-    borrow, choose, equip, metres, tune, Belongings, BikeRide, Grid, Leg, Option_, Owned, Pattern, Random, Reach, Rules, Spot,
-    Station, Taste, Tour, Transit, Way, NONE, WAYS,
+    borrow, choose, equip, learn, metres, shared, tune, Belongings, BikeRide, Drive, Grid, Learning, Leg, Option_, Owned,
+    Pattern, Place, Plans, Random, Reach, Round, Rules, Spot, Stage, Station, Taste, Tour, Transit, Way, NONE, WAYS,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::drive::shared;
+use crate::drive::{in_taipei, spread_out, Driver};
 use crate::{people, roads};
 
 #[derive(Deserialize)]
@@ -142,6 +142,8 @@ struct Costs {
     bike: [Option<(usize, usize, u32)>; 2],
     /// Seconds before the bike ride with the metro begins.
     bike_after: u32,
+    /// By car and by motorcycle: what it costs besides the road, and the expected time on it in ms.
+    drives: [Option<(Drive, Ms)>; 2],
 }
 
 struct City<'a> {
@@ -262,7 +264,14 @@ fn costs(
             let straight = metres(a, z);
             let felt_per_dollar = 60.0 / f64::from(b.value_of_time);
             let felt_walk = f64::from(rules.walk) / 100.0 * f64::from(b.walk_bother) / 100.0 / 60.0;
-            let mut c = Costs { options: [NONE; WAYS], seconds: [0; WAYS], metro: [None; 2], bike: [None; 2], bike_after: 0 };
+            let mut c = Costs {
+                options: [NONE; WAYS],
+                seconds: [0; WAYS],
+                metro: [None; 2],
+                bike: [None; 2],
+                bike_after: 0,
+                drives: [None; 2],
+            };
             let mut set = |way: Way, seconds: u32, option: Option_| {
                 c.options[way as usize] = option;
                 c.seconds[way as usize] = seconds;
@@ -271,7 +280,7 @@ fn costs(
 
             // Metres on foot along the streets; far away an estimate is enough to rule walking out.
             let along = if straight <= LONGEST_BIKE_M {
-                t.walk.fastest(&city.walk, &city.guides[2], journey.from, journey.to, |l| city.walk.links()[l].free_flow())
+                t.walk.fastest(&city.walk, &city.guides[2], journey.from, journey.to, |l, _| city.walk.links()[l].free_flow())
             } else {
                 None
             };
@@ -363,10 +372,13 @@ fn costs(
                 let Some((ms, metres)) = trees[guide][number].filter(|_| journey.from != journey.to) else { continue };
                 let km = f64::from(metres) / 1000.0;
                 let seconds = (u64::from(ms) * u64::from(late) / 100_000) as u32;
-                let minutes = f64::from(seconds) / 60.0 + extra + (km * per_km + per_leg) * felt_per_dollar;
+                let besides = extra + (km * per_km + per_leg) * felt_per_dollar;
+                let minutes = f64::from(seconds) / 60.0 + besides;
                 let way = if own { ways.0 } else { ways.1 };
                 c.options[way as usize] = plain(minutes);
-                c.seconds[way as usize] = seconds + (extra * 60.0) as u32;
+                let park = (extra * 60.0) as u32;
+                c.seconds[way as usize] = seconds + park;
+                c.drives[guide] = Some((Drive { way, extra: besides, park: Ms::from(park) * 1000 }, Ms::from(seconds) * 1000));
             }
             if c.options.iter().all(|o| !o.minutes.is_finite()) {
                 // Nothing else goes there: on foot after all, however far.
@@ -378,6 +390,34 @@ fn costs(
         .collect()
 }
 
+fn in_words(r: &Round) -> String {
+    let both = |a: Way, b: Way| r.shares[a as usize] + r.shares[b as usize];
+    format!(
+        "{} drivers, {} stranded, {:.1} min ({:.1} when empty), car {:.1}% motorcycle {:.1}%, chose {:.0}%, gap {:.1}%, drift {:.1}, squeezed {}, last {:.1} h{}",
+        r.drivers,
+        r.drivers - r.arrived,
+        r.minutes,
+        r.empty_minutes,
+        both(Way::Car, Way::CarPassenger),
+        both(Way::Motorcycle, Way::MotorcyclePassenger),
+        r.chose,
+        r.gap,
+        r.drift,
+        r.squeezed,
+        r.last_arrival as f64 / 3.6e6,
+        if r.stable { ", stable" } else { "" }
+    )
+}
+
+fn round_report(r: &Round) -> Value {
+    let tenth = |v: f64| (v * 10.0).round() / 10.0;
+    json!({
+        "drivers": r.drivers, "arrived": r.arrived, "minutes": tenth(r.minutes), "minutes_when_empty": tenth(r.empty_minutes),
+        "shares": r.shares.map(tenth), "chose_again_percent": tenth(r.chose), "time_to_gain_percent": tenth(r.gap), "drift_points": tenth(r.drift),
+        "squeezed": r.squeezed, "circles_freed": r.circles, "last_arrival_h": tenth(r.last_arrival as f64 / 3.6e6), "stable": r.stable,
+    })
+}
+
 fn percent(part: f64, all: f64) -> f64 {
     (part / all.max(1e-9) * 1000.0).round() / 10.0
 }
@@ -385,7 +425,7 @@ fn percent(part: f64, all: f64) -> f64 {
 pub fn run(args: &[String]) -> Result<(), String> {
     let [zones_path, roads_path, modes_path, options @ ..] = args else {
         return Err(
-            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--trips FILE] [--metro-od FILE]"
+            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--trips FILE] [--metro-od FILE]"
                 .into(),
         );
     };
@@ -393,12 +433,17 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut g = Guesses { at_work_percent: file.at_work_percent, ..Guesses::default() };
     let (mut seed, mut trips_path, mut od_path, mut prices) = (1, None, None, Prices::default());
     let mut rules = Rules::default();
+    let mut learning: Option<Learning> = None;
+    let mut close = None;
     for pair in options.chunks(2) {
         let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
         let number = || value.parse::<f64>().map_err(|_| format!("{name}: {value} is not a number"));
         match name.as_str() {
             "--seed" => seed = number()? as u64,
             "--sample" => g.sample = number()? as u64,
+            "--learn" => learning = Some(Learning { most: number()? as usize, ..learning.unwrap_or_default() }),
+            "--close" => close = Some(value.clone()),
+            "--newest" => learning = Some(Learning { newest: number()? as u64, ..learning.unwrap_or_default() }),
             "--trips" => trips_path = Some(value.clone()),
             "--metro-od" => od_path = Some(value.clone()),
             "--value-of-time" => prices.value_of_time = number()? as u32,
@@ -428,6 +473,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     // The city.
     let drive = Network::new(network.points.len(), roads::links(&network)?)?;
+    let closures = close.map_or(Ok(Vec::new()), |c| roads::closing(&network, &c))?;
     let walk = Network::new(network.points.len(), roads::footways(&network)?)?;
     let middle = (0..points.len()).min_by_key(|&i| metres(points[i], spot(121.517, 25.047))).ok_or("no points")?;
     let guides = {
@@ -539,7 +585,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             cost[j] = Some(c);
         }
     }
-    let cost: Vec<Costs> = cost.into_iter().map(|c| c.expect("every journey is in a group")).collect();
+    let mut cost: Vec<Costs> = cost.into_iter().map(|c| c.expect("every journey is in a group")).collect();
     step("what every way would take");
 
     // The choice.
@@ -548,7 +594,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let s = &modes.surveys[c];
         [s.walk, s.bike, s.metro, s.bus, s.motorcycle, s.car]
     });
-    let choices: Vec<Tour> = tours
+    let mut choices: Vec<Tour> = tours
         .iter()
         .map(|(i, legs)| {
             let c = &who[*i];
@@ -572,8 +618,75 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     step("everybody has chosen");
 
+    let mut leaves: Vec<Option<u32>> = vec![None; journeys.len()];
+    let (mut rounds, mut after) = (Vec::new(), Vec::new());
+    if let Some(how) = &learning {
+        let start = |j: usize, c: &Costs| {
+            let x = &journeys[j];
+            let before = if x.to_be_there { c.seconds[way[j] as usize] } else { 0 };
+            Ms::from((x.at * 60).saturating_sub(before)) * 1000
+        };
+        let traffic = in_taipei(g.sample);
+        let drivers = way.iter().enumerate().filter_map(|(j, w)| {
+            let mode = if *w == Way::Car { Mode::Car } else { Mode::Motorcycle };
+            let x = &journeys[j];
+            let go = Driver { mode, from: x.from, to: x.to, start_s: (start(j, &cost[j]) / 1000) as u32 };
+            matches!(w, Way::Car | Way::Motorcycle).then_some((j, go))
+        });
+        let (who_drives, drivers): (Vec<usize>, Vec<Driver>) = drivers.unzip();
+        let mut roads = vec![Vec::new(); journeys.len()];
+        for (j, r) in who_drives.into_iter().zip(spread_out(&drive, &city.guides[..2], &drivers, traffic)) {
+            roads[j] = r.unwrap_or_default();
+        }
+        // Tours keep the order of the journeys.
+        let mut plans = Plans {
+            start: cost.iter().enumerate().map(|(j, c)| start(j, c)).collect(),
+            expected: cost.iter().map(|c| c.drives.map(|d| d.map(|d| d.1))).collect(),
+            way: way.clone(),
+            roads,
+        };
+        let stages: Vec<Stage> = journeys
+            .iter()
+            .zip(&cost)
+            .map(|(x, c)| Stage {
+                from: x.from,
+                to: x.to,
+                at: Ms::from(x.at) * 60_000,
+                to_be_there: x.to_be_there,
+                drives: c.drives.map(|d| d.map(|d| d.0)),
+            })
+            .collect();
+        step("first roads");
+        let mut repeat = |plans: &mut Plans, closures: &[Closure]| {
+            let place = Place { net: &drive, guides: [&city.guides[0], &city.guides[1]], traffic, closures };
+            learn(&place, &mut choices, &stages, &weights, &prices.taste, plans, how, |r| step(&in_words(r)))
+        };
+        rounds = repeat(&mut plans, &[])?;
+        if !closures.is_empty() {
+            step("the roads close, and nobody was told");
+            after = repeat(&mut plans, &closures)?;
+        }
+        way = plans.way;
+        for (c, leg) in cost.iter_mut().zip(choices.iter().flat_map(|t| &t.legs)) {
+            c.options = leg.options;
+        }
+        for (j, (c, expected)) in cost.iter_mut().zip(&plans.expected).enumerate() {
+            for (drive, ms) in c.drives.iter().zip(expected) {
+                if let (Some((d, _)), Some(ms)) = (drive, ms) {
+                    c.seconds[d.way as usize] = ((ms + d.park) / 1000) as u32;
+                }
+            }
+            if matches!(way[j], Way::Car | Way::Motorcycle) {
+                leaves[j] = Some((plans.start[j] / 1000) as u32);
+            }
+        }
+    }
+
     let start_s = |j: usize| {
         let x = &journeys[j];
+        if let Some(s) = leaves[j] {
+            return s;
+        }
         if x.to_be_there {
             (x.at * 60).saturating_sub(cost[j].seconds[way[j] as usize])
         } else {
@@ -627,6 +740,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "citizens": who.len(), "each_stands_for": g.sample, "trips": journeys.len(),
         "with_car": things.iter().filter(|b| b.car).count(), "with_motorcycle": things.iter().filter(|b| b.motorcycle).count(),
         "ways": by_way,
+        "rounds": rounds.iter().map(round_report).collect::<Vec<_>>(),
+        // The first of these is the day of the surprise, the last one what people have settled on.
+        "rounds_with_closure": after.iter().map(round_report).collect::<Vec<_>>(),
         "shares_fitted_to_surveys": cities.iter().enumerate().map(|(k, c)| {
             let sum: f64 = wanted[k].iter().sum();
             let row = |v: &dyn Fn(usize) -> f64| ["walk", "bike", "metro", "bus", "motorcycle", "car"].iter().enumerate()

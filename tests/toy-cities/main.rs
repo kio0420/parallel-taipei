@@ -364,6 +364,20 @@ fn given_routes_are_followed_and_broken_ones_refused() {
 }
 
 #[test]
+fn a_planned_route_is_changed_at_home_when_it_is_closed_by_then() {
+    // The way over link 1 leads into link 2, where one cannot turn; link 3 goes round.
+    let ways = [(0, 1, 500), (1, 2, 500), (2, 3, 500), (1, 3, 3000), (3, 0, 100)];
+    let net = Network::new(4, ways.map(|(a, b, m)| road(a, b, m, 1800)).to_vec()).unwrap();
+    let trips = cars(2, 200_000, 0, 4);
+    let mut seen = Vec::new();
+    let shut = [Closure { link: 2, from: 60_000, until: 9_000_000 }];
+    simulate_routes(&net, &trips, Some(vec![vec![1, 2, 4]; 2]), &shut, STREET, &mut |r| seen.push((r.vehicle, r.kind))).unwrap();
+    // The first is caught on the way in, the second hears of it before setting out.
+    assert!(seen.contains(&(0, Kind::NoRoute)));
+    assert!(seen.contains(&(1, Kind::Enter(3))) && seen.contains(&(1, Kind::Arrive)) && !seen.contains(&(1, Kind::Reroute)));
+}
+
+#[test]
 fn a_full_circle_does_not_lock_forever() {
     // A roundabout of four short links; every car goes three quarters of the way round.
     let net = Network::new(4, (0..4).map(|i| road(i, (i + 1) % 4, 30, 1800)).collect()).unwrap();
@@ -477,7 +491,7 @@ fn the_guided_search_finds_ways_as_quick_as_any() {
                 }
             }
             for (to, &want) in want.iter().enumerate() {
-                let got = search.fastest(&net, &guide, from, to, |l| slow[l]);
+                let got = search.fastest(&net, &guide, from, to, |l, _| slow[l]);
                 assert_eq!(got.as_ref().map_or(Ms::MAX, |g| g.0), want, "seed {seed}: {from} to {to}");
                 if let Some((time, way)) = got {
                     assert_eq!(way.iter().map(|&l| slow[l]).sum::<Ms>(), time);

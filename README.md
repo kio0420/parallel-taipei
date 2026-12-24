@@ -2,7 +2,7 @@
 
 合成市民在臺北路網上過一天的模擬。規格見 [SPEC.md](SPEC.md)。
 
-目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。M3 進行中：T11 完成，汽車與機車可走的道路路網已清理。T12 完成，雙北 74 萬位合成市民（每人代表 10 人）各有一天的行程。T13 完成，市民會選擇步行、YouBike、公車、捷運、機車或汽車，車輛一起上路。**目前是第一輪，道路比實際塞很多，還不能拿來下結論**；反覆調整是 T14。
+目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。M3 進行中：T11 完成，汽車與機車可走的道路路網已清理。T12 完成，雙北 74 萬位合成市民（每人代表 10 人）各有一天的行程。T13 完成，市民會選擇步行、YouBike、公車、捷運、機車或汽車，車輛一起上路。T14 完成，市民會依前一天的路況反覆調整運具、路線與出發時間，直到穩定。**道路容量還沒用實際車流校準（T15），塞車程度不能當成真實數字。**
 
 - [資料盤點](docs/DATA_INVENTORY.md)
 - [資料年月](docs/DATA_VINTAGE.md)
@@ -42,12 +42,12 @@ zcat data/city/roads/network.json.gz > /tmp/roads.json
 cargo run --release -p city-cli -- people /tmp/zones.json /tmp/roads.json --out /tmp/people.csv   # 約 170 MB
 ```
 
-讓他們選擇怎麼去，再讓汽車與機車上路（1% 抽樣，各約一分鐘；`--sample 10` 是 10%）：
+讓他們選擇怎麼去，再讓汽車與機車上路（1% 抽樣；`--sample 10` 是 10%，4 核心約 2 小時）：
 
 ```sh
 zcat data/city/modes/modes.json.gz > /tmp/modes.json
-cargo run --release -p city-cli -- day /tmp/zones.json /tmp/roads.json /tmp/modes.json --sample 100 --trips /tmp/trips.csv
-cargo run --release -p city-cli -- drive /tmp/roads.json /tmp/trips.csv --sample 100
+cargo run --release -p city-cli -- day /tmp/zones.json /tmp/roads.json /tmp/modes.json --sample 100 --learn 40 --trips /tmp/trips.csv   # 約 10 分鐘；不加 --learn 只跑第一輪
+cargo run --release -p city-cli -- drive /tmp/roads.json /tmp/trips.csv --sample 100   # 單獨跑一次道路
 ```
 
 所有市民都是合成的；成品不使用任何 AI 或 LLM。

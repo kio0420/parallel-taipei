@@ -1,7 +1,7 @@
 //! Loads the road network of `pipeline/roads/road_network.py` and drives random trips on it.
 //! The trips only show that the network works; real ones come from `city-cli day`.
 
-use city_core::{simulate, Kind, Link, Mode, Network, Traffic, Trip};
+use city_core::{simulate, Closure, Kind, Link, Mode, Network, Traffic, Trip};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -24,6 +24,8 @@ type Road = (usize, usize, u64, usize, i64, u8, MaybeSide, MaybeSide, Vec<i64>);
 pub struct File {
     /// Name, and vehicles per lane and hour.
     classes: Vec<(String, u64)>,
+    #[serde(default)]
+    names: Vec<String>,
     pub points: Vec<(f64, f64, u8)>,
     roads: Vec<Road>,
 }
@@ -46,6 +48,35 @@ pub fn links(file: &File) -> Result<Vec<Link>, String> {
                 });
             } else if matches!(*side, MaybeSide::Closed(n) if n != 0) {
                 return Err(format!("road {a}-{b}: cannot read a direction"));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Closes every link of a road, for example `忠孝橋@07:00-22:00`.
+pub fn closing(file: &File, what: &str) -> Result<Vec<Closure>, String> {
+    let bad = || format!("{what}: expected ROAD@HH:MM-HH:MM");
+    let minutes = |t: &str| {
+        let (h, m) = t.split_once(':')?;
+        let (h, m) = (h.parse::<u64>().ok()?, m.parse::<u64>().ok()?);
+        (h < 48 && m < 60).then_some(h * 60 + m)
+    };
+    let (name, times) = what.split_once('@').ok_or_else(bad)?;
+    let (from, until) = times.split_once('-').and_then(|(a, b)| Some((minutes(a)?, minutes(b)?))).ok_or_else(bad)?;
+    let number = file.names.iter().position(|n| n == name).ok_or(format!("no road called {name}"))? as i64;
+    if from >= until {
+        return Err(bad());
+    }
+    let mut out = Vec::new();
+    let mut link = 0;
+    for road in &file.roads {
+        for side in [&road.6, &road.7] {
+            if matches!(side, MaybeSide::Open(_)) {
+                if road.4 == number {
+                    out.push(Closure { link, from: from * 60_000, until: until * 60_000 });
+                }
+                link += 1;
             }
         }
     }
@@ -122,12 +153,17 @@ mod tests {
     #[test]
     fn people_walk_both_ways_but_never_on_fast_roads() {
         let file: File = serde_json::from_str(
-            r#"{"classes": [["motorway", 2000], ["trunk_link", 1500], ["residential", 600]], "points": [[121.5, 25.0, 0], [121.6, 25.0, 0]],
-                "roads": [[0, 1, 500, 0, -1, 0, [2, 90, 1], 0, []], [0, 1, 400, 1, -1, 0, [1, 40, 1], 0, []], [0, 1, 300, 2, -1, 0, [1, 30, 3], 0, []]]}"#,
+            r#"{"classes": [["motorway", 2000], ["trunk_link", 1500], ["residential", 600]], "names": ["橋"], "points": [[121.5, 25.0, 0], [121.6, 25.0, 0]],
+                "roads": [[0, 1, 500, 0, -1, 0, [2, 90, 1], 0, []], [0, 1, 400, 1, -1, 0, [1, 40, 1], 0, []], [0, 1, 300, 2, 0, 0, [1, 30, 3], 0, []]]}"#,
         )
         .unwrap();
         let got: Vec<_> = footways(&file).unwrap().iter().map(|l| (l.from, l.to, l.length_mm)).collect();
         assert_eq!(got, [(0, 1, 30_000), (1, 0, 30_000)]);
         assert_eq!(links(&file).unwrap().len(), 3, "vehicles may only go along, not against");
+        let closed = closing(&file, "橋@07:30-22:00").unwrap();
+        assert_eq!(closed.iter().map(|c| (c.link, c.from, c.until)).collect::<Vec<_>>(), [(2, 27_000_000, 79_200_000)]);
+        for bad in ["橋", "河@07:00-08:00", "橋@08:00-07:00", "橋@7-8"] {
+            assert!(closing(&file, bad).is_err(), "{bad}");
+        }
     }
 }

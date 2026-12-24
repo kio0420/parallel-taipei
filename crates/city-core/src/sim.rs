@@ -313,7 +313,9 @@ impl Sim<'_> {
     fn depart(&mut self, v: VehicleId) {
         let Trip { origin, dest, .. } = self.trips[v];
         self.record(v, Kind::Depart);
-        if self.roads[origin].closures > 0 || (origin != dest && !self.planned && !self.plan(v, origin)) {
+        // What is closed at this moment is known when setting out, also to those with a route.
+        let fits = self.planned && self.ahead[v].iter().all(|&l| self.roads[l].closures == 0);
+        if self.roads[origin].closures > 0 || (origin != dest && !fits && !self.plan(v, origin)) {
             self.record(v, Kind::NoRoute);
             return;
         }
