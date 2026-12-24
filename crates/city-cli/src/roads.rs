@@ -39,9 +39,10 @@ pub struct Wear {
     pub capacity_percent: u64,
 }
 
+/// Fitted to bus times between stops, see docs/VALIDATION.md (T15).
 impl Default for Wear {
     fn default() -> Self {
-        Wear { signal_s: 0, capacity_percent: 100 }
+        Wear { signal_s: 20, capacity_percent: 125 }
     }
 }
 

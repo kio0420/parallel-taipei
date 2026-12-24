@@ -9,11 +9,13 @@ legs are read, so that nobody looks at the others by accident.
 import gzip
 import json
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 from bus_on_roads import CITY
 
 STOP_S = 10
+BLOCK_LEGS = 20  # a block with fewer legs says nothing
 WINDOWS = ("am", "noon", "pm")
 
 
@@ -31,15 +33,30 @@ def modelled(steps: list, times: list, number: dict, roads: list) -> float:
     return sum(times[number[i, f]] / 1000 * min(1, m / (roads[i][2] / 10)) for i, f, m in steps) + STOP_S
 
 
+def by_block(legs: list, times: list, number: dict, roads: list, window: str) -> list:
+    """Error of the total time in each 2 km block: what is left when single legs average out."""
+    sums = defaultdict(lambda: [0, 0, 0])
+    for leg in legs:
+        if window in leg[4]:
+            one = sums[leg[5]]
+            one[0] += modelled(leg[3], times, number, roads)
+            one[1] += leg[4][window]
+            one[2] += 1
+    return sorted(abs(a - b) / b for a, b, n in sums.values() if n >= BLOCK_LEGS)
+
+
 def score(legs: list, times: dict, number: dict, roads: list) -> dict:
     out = {}
     for w in WINDOWS:
         pairs = [(modelled(l[3], times[w], number, roads), l[4][w], sum(s[2] for s in l[3])) for l in legs if w in l[4]]
         errors = sorted(abs(a - b) / b for a, b, _ in pairs)
         model, real, metres = map(sum, zip(*pairs))
+        blocks = by_block(legs, times[w], number, roads, w)
         out[w] = {
             "legs": len(pairs),
             "median_error": round(errors[len(errors) // 2], 3),
+            "blocks": len(blocks),
+            "median_block_error": round(blocks[len(blocks) // 2], 3) if blocks else None,
             "total_model_over_real": round(model / real, 3),
             "kmh_real": round(3.6 * metres / real, 1),
             "kmh_model": round(3.6 * metres / model, 1),

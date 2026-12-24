@@ -22,9 +22,13 @@ WINDOWS = ("am", "noon", "pm")
 BLOCK = 2000  # metres; blocks go to calibration or to validation as a whole
 
 
-def group(x: float, y: float) -> str:
+def block(x: float, y: float) -> str:
+    return f"{int(x // BLOCK)},{int(y // BLOCK)}"
+
+
+def group(name: str) -> str:
     """Two blocks of three calibrate, the third is only looked at in the end."""
-    return "validation" if zlib.crc32(f"{int(x // BLOCK)},{int(y // BLOCK)}".encode()) % 3 == 0 else "calibration"
+    return "validation" if zlib.crc32(name.encode()) % 3 == 0 else "calibration"
 
 
 def way(roads: Roads, start: list, goal: list, limit: float) -> list | None:
@@ -94,9 +98,9 @@ def main(out: Path) -> None:
         if not steps or sum(s[2] for s in steps) > 1.3 * straight + 150 or straight < 150:
             lost += 1
             continue
-        middle = ((at[a][0] + at[b][0]) / 2, (at[a][1] + at[b][1]) / 2)
+        middle = block((at[a][0] + at[b][0]) / 2, (at[a][1] + at[b][1]) / 2)
         median = {n: sorted(v)[len(v) // 2] for n, v in windows.items()}
-        legs.append([a, b, group(*middle), [[i, int(f), round(m)] for i, f, m in steps], median])
+        legs.append([a, b, group(middle), [[i, int(f), round(m)] for i, f, m in steps], median, middle])
     out.write_bytes(gzip.compress(json.dumps(legs, separators=(",", ":")).encode(), mtime=0))
     print(f"legs {len(legs)}, left out {lost}, for validation {sum(l[2] == 'validation' for l in legs)}")
 

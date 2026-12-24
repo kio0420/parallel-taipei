@@ -36,9 +36,16 @@ class BusSpeeds(unittest.TestCase):
 
     def test_score(self):
         times = {w: [10_000, 10_000, 20_000, 90_000] for w in bus_speeds.WINDOWS}
-        legs = [["a", "b", "calibration", [[0, 1, 50], [1, 1, 200]], {"am": 70, "noon": 35, "pm": 35}]]
+        legs = [["a", "b", "calibration", [[0, 1, 50], [1, 1, 200]], {"am": 70, "noon": 35, "pm": 35}, "0,0"]] * 20
         got = bus_speeds.score(legs, times, bus_speeds.link_numbers(self.ROADS), self.ROADS)
         self.assertEqual((got["am"]["median_error"], got["noon"]["total_model_over_real"]), (0.5, 1.0))
+        self.assertEqual((got["am"]["blocks"], got["am"]["median_block_error"]), (1, 0.5))
+
+    def test_errors_of_single_legs_cancel_in_a_block_but_few_legs_do_not_count(self):
+        leg = lambda seconds, block: ["a", "b", "calibration", [[0, 1, 100]], {"am": seconds}, block]
+        legs = [leg(10, "0,0"), leg(30, "0,0")] * 10 + [leg(10, "1,0")] * 19
+        got = bus_speeds.by_block(legs, [10_000] * 4, bus_speeds.link_numbers(self.ROADS), self.ROADS, "am")
+        self.assertEqual(got, [0.0])
 
 
 if __name__ == "__main__":
