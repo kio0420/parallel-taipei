@@ -226,7 +226,7 @@ fn a_closed_line_puts_people_off_and_they_go_round() {
     let rail = ring(100);
     let people: Vec<_> = (0..300).map(|i| Passenger { enter: 20 * MIN + i * S, origin: 0, dest: 3 }).collect();
     let before = run(&rail, &people, &[]);
-    let closure = RailClosure { what: Closed::Line(0), from: 26 * MIN, until: 50 * MIN };
+    let closure = RailClosure { what: Closed::Line(0), from: 26 * MIN, until: 50 * MIN, told: 26 * MIN };
     let after = run(&rail, &people, &[closure]);
     let by_line_1 = |out: &[RailRecord]| count(out, |s| matches!(s, Step::Board(t) if rail.trains()[*t].route == 2));
     assert_eq!(by_line_1(&before), 0);
@@ -239,7 +239,7 @@ fn a_closed_line_puts_people_off_and_they_go_round() {
 
 #[test]
 fn service_returns_after_the_closure() {
-    let closure = RailClosure { what: Closed::Line(0), from: 24 * MIN, until: 50 * MIN };
+    let closure = RailClosure { what: Closed::Line(0), from: 24 * MIN, until: 50 * MIN, told: 24 * MIN };
     let people = [30, 51].map(|m| Passenger { enter: m * MIN, origin: 1, dest: 2 });
     let out = run(&one_line(100), &people, &[closure]);
     assert_eq!(steps(&out, 0), vec![(30 * MIN, Step::GiveUp(1))]);
@@ -248,7 +248,7 @@ fn service_returns_after_the_closure() {
 
 #[test]
 fn trains_pass_a_closed_station() {
-    let closure = RailClosure { what: Closed::Station(1), from: 20 * MIN, until: 60 * MIN };
+    let closure = RailClosure { what: Closed::Station(1), from: 20 * MIN, until: 60 * MIN, told: 20 * MIN };
     let people = [(0, 2), (0, 1), (1, 3)].map(|(origin, dest)| Passenger { enter: 25 * MIN, origin, dest });
     let waiting = Passenger { enter: 19 * MIN, origin: 1, dest: 3 };
     let out = run(&one_line(100), &[people[0], people[1], people[2], waiting], &[closure]);
@@ -316,7 +316,7 @@ fn random_crowded_metros_with_closures_keep_every_rule() {
             .map(|_| {
                 let from = dice.roll(5000) as Ms * S;
                 let what = if dice.roll(2) == 0 { Closed::Line(dice.roll(lines)) } else { Closed::Station(dice.roll(stations)) };
-                RailClosure { what, from, until: from + dice.roll(2400) as Ms * S }
+                RailClosure { what, from, until: from + dice.roll(2400) as Ms * S, told: from }
             })
             .collect();
         let out = run(&rail, &people, &closures);

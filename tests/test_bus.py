@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pipeline" / "transit"))
 import bus_network as bus
+import bus_streets
 import bus_times
 import check_package
 
@@ -158,6 +159,32 @@ class RunningTimes(unittest.TestCase):
         published = {"columns": {"ride_city": ["city", "period", "n", "p50", "slow"]}, "days": ["2026-12-21"], "ride_city": []}
         with self.assertRaises(ValueError):
             bus_times.ride_factors(published)
+
+
+class Streets(unittest.TestCase):
+    NET = {"places": {"a": ["甲", 121.5, 25.0], "b": ["乙", 121.51, 25.0], "v": ["國道(虛擬站不停靠)", 121.505, 25.0]},
+           "routes": [{"id": "TPE-1", "name": "1", "stops": [["a", "v", "b"], ["b", "a"]],
+                       "departures": {"round": {"listed": [419, 420], "from_headway": []}, "back": {"listed": [300], "from_headway": []}}}]}
+    TIMES = {"ride": {"TPE": {w: [1.1, 1.3] for w in bus_streets.WINDOWS}},
+             "routes": {"TPE-1": [{w: [[t, t], "oo", [99, 30, 99], "ooo"] for w, t in (("am", 200), ("noon", 100), ("pm", 300))},
+                                  {w: [[150], "o", [99, 99], "oo"] for w in bus_streets.WINDOWS}]}}
+
+    def test_a_bus_comes_back_after_its_rest(self):
+        routes, out = bus_streets.buses(self.NET, self.TIMES, 300)
+        # Out at noon speed at 6:59 and at morning speed from 7:00, one of them only comes back.
+        self.assertEqual([(s, before) for _, s, before in out], [
+            (419 * 60, -1), (419 * 60 + 220 + 30 + 300, 0), (420 * 60, -1), (420 * 60 + 440 + 30 + 300, 2), (300 * 60, -1)])
+        self.assertEqual(routes[out[2][0]]["run_s"], [220, 220])
+        self.assertEqual(routes[out[2][0]]["dwell_s"], [0, 30, 0])
+        self.assertEqual(routes[out[4][0]]["stops"], [1, 0])
+
+    def test_walks_reach_across_cells_but_not_too_far(self):
+        a = {"x": (121.5, 25.0)}
+        b = {i: (121.5 + dx / 100_900, 25.0 + dy / 110_900) for i, (dx, dy) in enumerate([(300, 390), (-490, 0), (360, 360), (0, 0)])}
+        self.assertEqual({(q, round(d)) for _, q, d in bus_streets.near(a, b, 500)}, {(0, 492), (1, 490), (3, 0)})
+
+    def test_places_where_no_bus_stops(self):
+        self.assertEqual([bus_streets.usable(p[0]) for p in self.NET["places"].values()], [True, True, False])
 
 
 class Package(unittest.TestCase):

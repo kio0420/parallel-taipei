@@ -46,3 +46,5 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: zcat data/city/metro/od_calibration.csv.gz | cargo run --locked --release -p city-cli -- metro data/city/metro/network.json --sample 10
+      - run: python3 pipeline/transit/bus_streets.py > "$RUNNER_TEMP/streets.json"
+      - run: zcat data/city/metro/od_calibration.csv.gz | cargo run --locked --release -p city-cli -- metro data/city/metro/network.json --sample 200 --close BL 07:30 09:30 --streets "$RUNNER_TEMP/streets.json"
