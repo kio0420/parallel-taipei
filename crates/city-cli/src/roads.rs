@@ -1,5 +1,5 @@
 //! Loads the road network of `pipeline/roads/road_network.py` and drives random trips on it.
-//! The trips only show that the network works; real ones come with T12 and T13.
+//! The trips only show that the network works; real ones come from `city-cli day`.
 
 use city_core::{simulate, Kind, Link, Mode, Network, Traffic, Trip};
 use serde::Deserialize;
@@ -21,14 +21,14 @@ enum MaybeSide {
 type Road = (usize, usize, u64, usize, i64, u8, MaybeSide, MaybeSide, Vec<i64>);
 
 #[derive(Deserialize)]
-struct File {
+pub struct File {
     /// Name, and vehicles per lane and hour.
     classes: Vec<(String, u64)>,
-    points: Vec<(f64, f64, u8)>,
+    pub points: Vec<(f64, f64, u8)>,
     roads: Vec<Road>,
 }
 
-fn links(file: &File) -> Result<Vec<Link>, String> {
+pub fn links(file: &File) -> Result<Vec<Link>, String> {
     let mut out = Vec::new();
     for (a, b, length, class, _, _, along, against, _) in &file.roads {
         let per_lane = file.classes.get(*class).ok_or(format!("no class {class}"))?.1;
@@ -52,12 +52,34 @@ fn links(file: &File) -> Result<Vec<Link>, String> {
     Ok(out)
 }
 
+pub fn read(path: &str) -> Result<File, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+    serde_json::from_str(&text).map_err(|e| e.to_string())
+}
+
+/// Where people may walk: both ways along every road that is not for fast traffic only. Every
+/// vehicle type is let in, so that the same search works; speeds are those of a walker.
+/// There is no data on pavements, footpaths or roads closed to people on foot (A50).
+pub fn footways(file: &File) -> Result<Vec<Link>, String> {
+    const FAST: [&str; 4] = ["motorway", "motorway_link", "trunk", "trunk_link"];
+    let mut out = Vec::new();
+    for (a, b, length, class, ..) in &file.roads {
+        if FAST.contains(&file.classes.get(*class).ok_or(format!("no class {class}"))?.0.as_str()) {
+            continue;
+        }
+        for (from, to) in [(*a, *b), (*b, *a)] {
+            let length_mm = length * 100;
+            out.push(Link { from, to, length_mm, speed_mm_s: 1_200, per_hour: 1, lanes: 1, cars: true, motorcycles: true });
+        }
+    }
+    Ok(out)
+}
+
 /// `city-cli roads NETWORK.json TRIPS SEED`: random trips spread over one hour.
 pub fn run(args: &[String]) -> Result<(), String> {
     let [path, trips, seed] = args else { return Err("usage: city-cli roads NETWORK.json TRIPS SEED".into()) };
     let number = |v: &String| v.parse::<u64>().map_err(|_| format!("{v} is not a whole number"));
-    let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let file = read(path)?;
     let links = links(&file)?;
     let net = Network::new(file.points.len(), links)?;
     let mut random = Random(number(seed)?);
@@ -91,4 +113,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err("somebody could not get there, so the network is not in one piece".into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn people_walk_both_ways_but_never_on_fast_roads() {
+        let file: File = serde_json::from_str(
+            r#"{"classes": [["motorway", 2000], ["trunk_link", 1500], ["residential", 600]], "points": [[121.5, 25.0, 0], [121.6, 25.0, 0]],
+                "roads": [[0, 1, 500, 0, -1, 0, [2, 90, 1], 0, []], [0, 1, 400, 1, -1, 0, [1, 40, 1], 0, []], [0, 1, 300, 2, -1, 0, [1, 30, 3], 0, []]]}"#,
+        )
+        .unwrap();
+        let got: Vec<_> = footways(&file).unwrap().iter().map(|l| (l.from, l.to, l.length_mm)).collect();
+        assert_eq!(got, [(0, 1, 30_000), (1, 0, 30_000)]);
+        assert_eq!(links(&file).unwrap().len(), 3, "vehicles may only go along, not against");
+    }
 }

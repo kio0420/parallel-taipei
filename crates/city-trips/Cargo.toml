@@ -1,0 +1,11 @@
+[package]
+name = "city-trips"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+city-people = { path = "../city-people" }
+
+[lints.rust]
+unsafe_code = "forbid"

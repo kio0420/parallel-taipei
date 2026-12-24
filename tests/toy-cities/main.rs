@@ -3,7 +3,7 @@
 use city_core::*;
 
 /// Replays the records on its own and stops at the first broken rule: every vehicle in one
-/// place, no link over its storage or capacity, no banned mode, nobody entering a closed link,
+/// place and moving only between links that meet, no link over its storage (but for the squeezes it reports) or capacity, no banned mode, nobody entering a closed link,
 /// and everybody accounted for at the end.
 fn audit(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic, out: &Outcome) {
     #[derive(Clone, Copy, PartialEq, Debug)]
@@ -22,10 +22,12 @@ fn audit(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic, 
     let mut on = vec![0; links.len()];
     let mut exit = vec![0; links.len()];
     let mut left = vec![None; links.len()];
+    let mut last = vec![None; trips.len()];
     let size = |v: usize| {
         let percent = if trips[v].mode == Mode::Car { 100 } else { traffic.motorcycle_space_percent };
         CAR_SPACE_MM * traffic.scale * percent / 100
     };
+    let mut over = 0;
     let mut now = 0;
     for r in &out.records {
         assert!(r.time >= now, "time went back");
@@ -41,11 +43,13 @@ fn audit(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic, 
             }
             Kind::Enter(l) => {
                 assert!(matches!(*place, At::Beside | At::Between(_)), "{place:?}");
+                let start = last[r.vehicle].replace(l).map_or(links[trips[r.vehicle].origin].from, |k: LinkId| links[k].to);
+                assert_eq!(start, links[l].from, "jumped to link {l}");
                 assert!(links[l].allows(trips[r.vehicle].mode), "banned mode on link {l}");
                 assert!(!closures.iter().any(|c| c.link == l && c.from <= now && now < c.until), "entered closed link {l}");
                 // A full link takes somebody in only while a circle is freed: another leaves it that moment.
                 let in_circle = out.circles_freed > 0 && left[l] == Some(now);
-                assert!(on[l] < links[l].room_mm() || in_circle, "link {l} is over its storage");
+                over += u64::from(on[l] >= links[l].room_mm() && !in_circle);
                 on[l] += size(r.vehicle);
                 *place = At::On(l);
             }
@@ -55,12 +59,14 @@ fn audit(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic, 
                 left[l] = Some(now);
                 assert!(now >= exit[l], "link {l} is over its capacity");
                 let percent = if trips[r.vehicle].mode == Mode::Car { 100 } else { traffic.motorcycle_flow_percent };
-                exit[l] = now + links[l].headway_of(percent * traffic.scale);
+                let credit = links[l].headway_of((traffic.scale - 1) * traffic.credit_percent);
+                exit[l] = exit[l].max(now.saturating_sub(credit)) + links[l].headway_of(percent * traffic.scale);
                 *place = At::Between(now);
             }
             Kind::Reroute => assert!(matches!(*place, At::On(_))),
             Kind::Arrive => {
                 assert!(matches!(*place, At::Between(_)));
+                assert_eq!(last[r.vehicle], Some(trips[r.vehicle].dest));
                 *place = At::Arrived;
             }
             Kind::NoRoute => {
@@ -69,6 +75,7 @@ fn audit(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic, 
             }
         }
     }
+    assert!(over <= out.squeezed, "{over} entered a full link, {} squeezed", out.squeezed);
     assert!(at.iter().all(|a| matches!(a, At::Arrived | At::GaveUp)), "somebody never finished");
 }
 
@@ -222,7 +229,14 @@ fn motorcycles_take_the_long_way_round_a_road_they_may_not_use() {
     assert!(simulate(&net, &bad, &[], Traffic::default()).is_err());
 }
 
-const STREET: Traffic = Traffic { scale: 1, motorcycle_space_percent: 25, motorcycle_flow_percent: 25, filter_mm: 50_000 };
+const STREET: Traffic = Traffic {
+    scale: 1,
+    motorcycle_space_percent: 25,
+    motorcycle_flow_percent: 25,
+    filter_mm: 50_000,
+    squeeze: None,
+    credit_percent: 0,
+};
 
 fn motorcycles(n: u64, every: Ms, origin: LinkId, dest: LinkId) -> Vec<Trip> {
     cars(n, every, origin, dest).into_iter().map(|t| Trip { mode: Mode::Motorcycle, ..t }).collect()
@@ -272,6 +286,47 @@ fn a_motorcycle_leaves_a_line_that_waits_for_another_road() {
     let out = run_with(&net, &trips, &[], STREET);
     let arrive = |v: usize| out.records.iter().find(|r| r.kind == Kind::Arrive && r.vehicle == v).unwrap().time;
     assert!(arrive(8) < 60_000 && arrive(9) > 300_000, "{} {}", arrive(8), arrive(9));
+}
+
+#[test]
+fn whoever_waits_too_long_squeezes_in_and_the_road_behind_moves_again() {
+    // The first car wants the full side street 1; the others go straight on to the empty road 2.
+    let net = Network::new(4, vec![road(0, 1, 75, 3600), road(1, 2, 15, 60), road(1, 3, 100, 3600)]).unwrap();
+    let mut trips = cars(4, 0, 0, 1);
+    trips.extend(cars(4, 0, 0, 2));
+    let last = |squeeze| {
+        let out = simulate(&net, &trips, &[], Traffic { squeeze, ..STREET }).unwrap();
+        assert_eq!(count(&out, Kind::Arrive), 8);
+        let straight = out.records.iter().filter(|r| r.kind == Kind::Arrive && r.vehicle >= 4).map(|r| r.time).max();
+        (straight.unwrap(), out.squeezed)
+    };
+    assert_eq!(last(None).1, 0);
+    let (time, squeezed) = last(Some(10_000));
+    assert!(squeezed > 0 && 2 * time < last(None).0, "{time} {:?}", last(None));
+}
+
+#[test]
+fn saved_up_exits_take_away_most_of_the_extra_waiting_of_a_sample() {
+    // Quiet traffic at random over a chain of 20 roads.
+    let net = Network::new(21, (0..20).map(|i| road(i, i + 1, 100, 900)).collect()).unwrap();
+    let mut rng = Rng(3);
+    let trips: Vec<Trip> =
+        (0..3_000).map(|_| Trip { depart: rng.below(18_000_000), mode: Mode::Car, origin: 0, dest: 19 }).collect();
+    let late = |trips: &[Trip], traffic: Traffic| {
+        let out = simulate(&net, trips, &[], traffic).unwrap();
+        out.records.iter().filter(|r| r.kind == Kind::Arrive).map(|r| r.time - trips[r.vehicle].depart - 200_000).sum::<u64>()
+            / trips.len() as u64
+    };
+    let tenth: Vec<Trip> = trips.iter().step_by(10).cloned().collect();
+    let all = late(&trips, STREET);
+    let (without, with) =
+        (late(&tenth, Traffic { scale: 10, ..STREET }), late(&tenth, Traffic { scale: 10, credit_percent: 100, ..STREET }));
+    assert!(without > 5 * all && 2 * with < without && with >= all, "all {all}, sample {without}, with credit {with}");
+    // Over an hour no more get through than the road allows.
+    let rush = cars(200, 0, 0, 0);
+    let out = simulate(&net, &rush, &[], Traffic { scale: 10, credit_percent: 100, ..STREET }).unwrap();
+    let hour = times(&out, Kind::Leave(0)).iter().filter(|&&t| t < 3_600_000).count();
+    assert!((89..=92).contains(&hour), "{hour}");
 }
 
 #[test]
@@ -375,7 +430,12 @@ fn jammed_random_cities_keep_every_rule_and_repeat_exactly() {
         };
         let (net, trips, closures) = build();
         let mixed = Traffic { scale: 1 + seed % 3, ..STREET };
-        let traffic = if seed % 2 == 0 { Traffic::default() } else { mixed };
+        let traffic = match seed % 4 {
+            0 | 2 => Traffic::default(),
+            1 => mixed,
+            _ => Traffic { squeeze: Some(10_000), credit_percent: 100, ..mixed },
+        };
+        assert_eq!(traffic.squeeze.is_some(), run_with(&net, &trips, &closures, traffic).squeezed > 0);
         let out = run_with(&net, &trips, &closures, traffic);
         let (net, trips, closures) = build();
         assert_eq!(out, simulate(&net, &trips, &closures, traffic).unwrap(), "seed {seed} did not repeat");

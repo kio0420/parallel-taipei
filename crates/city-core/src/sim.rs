@@ -25,12 +25,25 @@ pub struct Traffic {
     pub motorcycle_flow_percent: u64,
     /// Motorcycles pass cars waiting at the end of a link when these are not a longer line than this.
     pub filter_mm: u64,
+    /// After waiting this long for room on the next link, a vehicle squeezes in all the same, over
+    /// the storage but never over the capacity of its own link. None: it waits for ever.
+    /// Without it one full side street in a large network holds up everybody behind (MATSim: 10 s).
+    pub squeeze: Option<Ms>,
+    /// Unused time an exit may save up, percent of the time one vehicle of a sample needs.
+    pub credit_percent: u64,
 }
 
 impl Default for Traffic {
     /// Motorcycles behave like cars.
     fn default() -> Self {
-        Traffic { scale: 1, motorcycle_space_percent: 100, motorcycle_flow_percent: 100, filter_mm: 0 }
+        Traffic {
+            scale: 1,
+            motorcycle_space_percent: 100,
+            motorcycle_flow_percent: 100,
+            filter_mm: 0,
+            squeeze: None,
+            credit_percent: 0,
+        }
     }
 }
 
@@ -66,6 +79,8 @@ pub struct Outcome {
     pub records: Vec<Record>,
     /// Times a full circle of blocked links was freed by moving every first vehicle at once.
     pub circles_freed: u64,
+    /// Times a vehicle entered a full link after waiting too long.
+    pub squeezed: u64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,6 +91,8 @@ enum Event {
     Exit(LinkId),
     /// Look again for a circle of full links through this one.
     Circle(LinkId),
+    /// The vehicle has waited long enough at the end of the link.
+    Squeeze(LinkId, usize, VehicleId),
 }
 
 /// Who waits for space on a link: the first car or motorcycle of another link, or those beside the road.
@@ -143,18 +160,19 @@ struct Sim<'a> {
     /// Full links where the vehicle holding up the others may have changed.
     filled: Vec<LinkId>,
     circles_freed: u64,
+    squeezed: u64,
     tell: &'a mut dyn FnMut(Record),
 }
 
 /// Run until every vehicle has arrived or given up. Everybody takes the fastest empty road.
 pub fn simulate(net: &Network, trips: &[Trip], closures: &[Closure], traffic: Traffic) -> Result<Outcome, String> {
     let mut records = Vec::new();
-    let circles_freed = simulate_routes(net, trips, None, closures, traffic, &mut |r| records.push(r))?;
-    Ok(Outcome { records, circles_freed })
+    let (circles_freed, squeezed) = simulate_routes(net, trips, None, closures, traffic, &mut |r| records.push(r))?;
+    Ok(Outcome { records, circles_freed, squeezed })
 }
 
 /// The same with a way for every trip, the links after `origin` up to `dest`. Records go to `tell`
-/// one at a time, as a whole city makes too many to keep. Returns `circles_freed`.
+/// one at a time, as a whole city makes too many to keep. Returns `circles_freed` and `squeezed`.
 pub fn simulate_routes(
     net: &Network,
     trips: &[Trip],
@@ -162,7 +180,7 @@ pub fn simulate_routes(
     closures: &[Closure],
     traffic: Traffic,
     tell: &mut dyn FnMut(Record),
-) -> Result<u64, String> {
+) -> Result<(u64, u64), String> {
     let links = net.links();
     if traffic.scale == 0 || traffic.motorcycle_space_percent == 0 || traffic.motorcycle_flow_percent == 0 {
         return Err("vehicles must take some room and time".into());
@@ -211,6 +229,7 @@ pub fn simulate_routes(
         freed: Vec::new(),
         filled: Vec::new(),
         circles_freed: 0,
+        squeezed: 0,
         tell,
     };
     // Closures first: at the same instant they take effect before anybody moves.
@@ -238,6 +257,7 @@ pub fn simulate_routes(
                 }
             }
             Event::Circle(l) => sim.free_circle(l),
+            Event::Squeeze(l, kind, v) => sim.squeeze(l, kind, v),
         }
         loop {
             if let Some(l) = sim.freed.pop() {
@@ -249,7 +269,7 @@ pub fn simulate_routes(
             }
         }
     }
-    Ok(sim.circles_freed)
+    Ok((sim.circles_freed, sim.squeezed))
 }
 
 impl Sim<'_> {
@@ -265,6 +285,13 @@ impl Sim<'_> {
     fn size_mm(&self, kind: usize) -> u64 {
         let percent = [100, self.traffic.motorcycle_space_percent][kind];
         CAR_SPACE_MM * self.traffic.scale * percent / 100
+    }
+
+    /// In a sample one vehicle stands for several that would not come all at once. So that chance
+    /// meetings do not cost more than among all vehicles, an exit nobody used for a while lets
+    /// some follow at once. Over a longer time no more leave than the capacity allows.
+    fn credit(&self, l: LinkId) -> Ms {
+        self.net.links()[l].headway_of(100 * (self.traffic.scale - 1) * self.traffic.credit_percent / 100)
     }
 
     /// Any room at all is enough, so a link always holds at least one vehicle.
@@ -317,7 +344,9 @@ impl Sim<'_> {
         let q = road.queues[kind].front()?;
         let before = road.queues[1 - kind].partition_point(|o| o.turn < q.turn) as u64;
         let line = before * self.size_mm(1 - kind) / self.net.links()[l].lanes;
-        let passes = kind == MOTORCYCLE && line <= self.traffic.filter_mm;
+        // In a sample one car stands for a whole line, so it may be passed in any case.
+        let passes =
+            kind == MOTORCYCLE && line <= self.traffic.filter_mm.max((self.traffic.scale - 1).min(1) * self.size_mm(CAR));
         (before == 0 || passes).then_some((q.vehicle, q.end))
     }
 
@@ -341,10 +370,11 @@ impl Sim<'_> {
         let percent = [100, self.traffic.motorcycle_flow_percent][kind];
         let wait = self.net.links()[l].headway_of(self.traffic.scale * percent);
         let size = self.size_mm(kind);
+        let credit = self.credit(l);
         let road = &mut self.roads[l];
         let v = road.queues[kind].pop_front().expect("only called with a vehicle waiting").vehicle;
         road.used_mm -= size;
-        road.next_exit = self.now + wait;
+        road.next_exit = road.next_exit.max(self.now.saturating_sub(credit)) + wait;
         road.blocked_on[kind] = None;
         self.schedule(l);
         if !self.has_space(l) {
@@ -390,6 +420,9 @@ impl Sim<'_> {
         } else {
             self.roads[l].blocked_on[kind] = Some(next);
             self.roads[next].waiters.push_back(Waiter::Link(l, kind));
+            if let Some(patience) = self.traffic.squeeze {
+                self.at(self.now + patience, Event::Squeeze(l, kind, v));
+            }
             self.free_circle(l);
         }
     }
@@ -453,6 +486,24 @@ impl Sim<'_> {
             self.enter(v, next);
             self.freed.push(next);
         }
+    }
+
+    fn squeeze(&mut self, l: LinkId, kind: usize, v: VehicleId) {
+        let Some(next) = self.roads[l].blocked_on[kind] else { return };
+        if self.first(l, kind).map(|f| f.0) != Some(v) {
+            return;
+        }
+        if self.roads[l].next_exit > self.now {
+            // A vehicle of the other kind left meanwhile.
+            self.at(self.roads[l].next_exit, Event::Squeeze(l, kind, v));
+            return;
+        }
+        self.roads[next].waiters.retain(|&w| w != Waiter::Link(l, kind));
+        self.squeezed += 1;
+        self.leave(l, kind);
+        self.freed.push(l);
+        self.ahead[v].pop();
+        self.enter(v, next);
     }
 
     fn close(&mut self, l: LinkId) {

@@ -1,0 +1,751 @@
+//! `city-cli day`: everybody chooses how to travel, and bikes are borrowed. First round only:
+//! people expect ordinary traffic, not the jams they make (T14). `city-cli drive` puts the cars and
+//! motorcycles on the roads.
+
+use std::io::Write;
+
+use city_core::{Guide, Mode, Network, Search};
+use city_people::{populate, Citizen, Guesses, Kind, Role};
+use city_trips::{
+    borrow, choose, equip, metres, tune, Belongings, BikeRide, Grid, Leg, Option_, Owned, Pattern, Random, Reach, Rules, Spot,
+    Station, Taste, Tour, Transit, Way, NONE, WAYS,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::drive::shared;
+use crate::{people, roads};
+
+#[derive(Deserialize)]
+struct Survey {
+    /// Share of trips to work and school by minutes: under 10, 10 to 20, … 60 and more.
+    #[serde(default)]
+    commute_minutes: Vec<f64>,
+    metro: f64,
+    bus: f64,
+    walk: f64,
+    bike: f64,
+    motorcycle: f64,
+    car: f64,
+}
+
+#[derive(Deserialize)]
+struct Line {
+    line: String,
+    stops: Vec<usize>,
+    seconds: Vec<Vec<u32>>,
+    headway: Vec<u32>,
+}
+
+#[derive(Deserialize)]
+struct Lines {
+    stops: Vec<(f64, f64)>,
+    metro_stations: Vec<String>,
+    patterns: Vec<Line>,
+    transfers: Vec<(usize, usize, u32)>,
+}
+
+#[derive(Deserialize)]
+struct Ridden {
+    rides: u64,
+    by_hour: Vec<u64>,
+    by_half_km: Vec<u64>,
+    median_straight_m_per_s: f64,
+}
+
+#[derive(Deserialize)]
+struct Rides {
+    calibrate: Ridden,
+    validate: Ridden,
+}
+
+#[derive(Deserialize)]
+struct Modes {
+    periods: Vec<(u32, u32)>,
+    zones: Vec<String>,
+    cars: Vec<u64>,
+    motorcycles: Vec<u64>,
+    /// Name, longitude, latitude, docks, bikes, city.
+    bikes: Vec<(String, f64, f64, u32, u32, String)>,
+    rides: Rides,
+    surveys: std::collections::BTreeMap<String, Survey>,
+    transit: Lines,
+}
+
+/// Values without data behind them; A49, A51 and A52 in docs/ASSUMPTIONS.md.
+#[derive(Clone, Copy)]
+struct Prices {
+    value_of_time: u32,
+    /// NT$ per km and per leg, felt minutes for getting to the vehicle and parking.
+    car: (f64, f64, f64),
+    motorcycle: (f64, f64, f64),
+    /// Expected time compared with an empty road, percent, in the rush hours and otherwise.
+    car_delay: (u32, u32),
+    motorcycle_delay: (u32, u32),
+    taste: Taste,
+}
+
+impl Default for Prices {
+    fn default() -> Self {
+        Prices {
+            value_of_time: 200,
+            car: (3.5, 40.0, 8.0),
+            motorcycle: (1.0, 10.0, 3.0),
+            car_delay: (150, 125),
+            motorcycle_delay: (125, 110),
+            taste: Taste::default(),
+        }
+    }
+}
+
+/// Journeys that begin this close together share one search through the metro and buses.
+const CELL_M: i32 = 400;
+const BIKE_WALK_M: u32 = 500;
+const BIKE_TO_METRO_M: (u32, u32) = (500, 3_000);
+const LONGEST_WALK_M: u32 = 4_000;
+const LONGEST_BIKE_M: u32 = 8_000;
+/// Taking and returning a bike.
+const BIKE_HANDLING_S: u32 = 60;
+
+pub fn spot(lon: f64, lat: f64) -> Spot {
+    (((lon - 121.5) * 100_900.0) as i32, ((lat - 25.0) * 110_900.0) as i32)
+}
+
+/// Metro fare in NT$ by distance along the line.
+fn fare(m: u32) -> u32 {
+    match m {
+        0 => 0,
+        1..=5_000 => 20,
+        5_001..=23_000 => 20 + 5 * (m - 5_000).div_ceil(3_000),
+        23_001..=31_000 => 50 + 5 * (m - 23_000).div_ceil(4_000),
+        _ => 65,
+    }
+}
+
+/// A journey between two activities.
+struct Journey {
+    person: usize,
+    from: usize,
+    to: usize,
+    /// Minute it should end, when it starts at home, or start.
+    at: u32,
+    to_be_there: bool,
+}
+
+#[derive(Clone)]
+struct Costs {
+    options: [Option_; WAYS],
+    /// Seconds each way takes door to door.
+    seconds: [u32; WAYS],
+    metro: [Option<(u16, u16)>; 2],
+    /// Bike stations and seconds of riding, for a bike all the way and one with the metro.
+    bike: [Option<(usize, usize, u32)>; 2],
+    /// Seconds before the bike ride with the metro begins.
+    bike_after: u32,
+}
+
+struct City<'a> {
+    points: Vec<Spot>,
+    walk: Network,
+    guides: [Guide; 3],
+    transit: Transit,
+    periods: Vec<(u32, u32)>,
+    bikes: &'a [(String, f64, f64, u32, u32, String)],
+    bike_spots: Vec<Spot>,
+    bike_grid: Grid,
+    /// Bike station next to each metro station, with metres.
+    bike_at_metro: Vec<Option<(usize, u32)>>,
+    /// Straight-line speed of a ride, m/s.
+    bike_speed: f64,
+    prices: Prices,
+    /// By time of day and metro station: what it takes from there to every stop.
+    from_station: Vec<Vec<Vec<Reach>>>,
+}
+
+struct Tools<'a> {
+    walk: Search,
+    space: city_trips::Workspace,
+    near: Vec<(usize, u32)>,
+    city: &'a City<'a>,
+}
+
+impl City<'_> {
+    fn period(&self, minute: u32) -> usize {
+        self.periods.iter().position(|p| (p.0..p.1).contains(&minute)).unwrap_or(if minute < 720 {
+            0
+        } else {
+            self.periods.len() - 1
+        })
+    }
+
+    fn nearest_bike(&self, at: Spot, near: &mut Vec<(usize, u32)>) -> Option<(usize, u32)> {
+        self.bike_grid.near(at, BIKE_WALK_M, near);
+        near.iter().copied().min_by_key(|n| (n.1, n.0))
+    }
+
+    fn on_foot(&self, m: u32) -> u32 {
+        m * self.transit.rules.walk_s_per_km / 1000
+    }
+
+    fn riding(&self, straight: u32) -> u32 {
+        (f64::from(straight) / self.bike_speed) as u32 + BIKE_HANDLING_S
+    }
+}
+
+/// Felt minutes of a trip by metro and bus. The bother of the first ride is part of the constants.
+fn felt(r: &Reach, b: &Belongings, pays: bool, rules: &Rules) -> Option_ {
+    if !r.possible() || (r.buses == 0 && r.metro.is_none()) {
+        return NONE;
+    }
+    let walking = f64::from(r.walk) * f64::from(rules.walk) / 100.0 * (f64::from(b.walk_bother) / 100.0 - 1.0);
+    let money = if pays { f64::from(u32::from(r.buses) * 15 + fare(r.metro_m)) } else { 0.0 };
+    let minutes = (f64::from(r.cost - rules.change_s) + walking) / 60.0 + money * 60.0 / f64::from(b.value_of_time);
+    Option_ { minutes: minutes as f32, metro: r.metro.is_some(), bus: r.buses > 0 }
+}
+
+/// Milliseconds and metres by car, or by motorcycle, from one neighbourhood to where each journey goes.
+type Tree = Vec<Option<(u32, u32)>>;
+
+/// What every journey from one neighbourhood at one time of day takes, by every way possible.
+fn costs(
+    group: &[usize],
+    trees: &[&[Option<(u32, u32)>]; 2],
+    journeys: &[Journey],
+    who: &[Citizen],
+    things: &[Belongings],
+    period: usize,
+    t: &mut Tools,
+) -> Vec<Costs> {
+    let city = t.city;
+    let rules = &city.transit.rules;
+    let n = group.len() as i64;
+    let sum = group.iter().fold((0i64, 0i64), |s, &j| {
+        let p = city.points[journeys[j].from];
+        (s.0 + i64::from(p.0), s.1 + i64::from(p.1))
+    });
+    let middle = ((sum.0 / n) as i32, (sum.1 / n) as i32);
+    let mut starts = Vec::new();
+    city.transit.walk_to_stops(middle, &mut starts);
+    let on_foot: Vec<_> = starts.iter().map(|&(s, walk)| (s, Reach::start(walk, rules))).collect();
+    // Stops near the destinations, and all metro stations, from where one could go on by bike.
+    let mut wanted: Vec<usize> = (0..city.transit.stations).collect();
+    for &j in group {
+        city.transit.walk_to_stops(city.points[journeys[j].to], &mut starts);
+        wanted.extend(starts.iter().map(|s| s.0));
+    }
+    let all = city.transit.spread(&on_foot, period, true, Some(&wanted), &mut t.space).to_vec();
+    let bus = city.transit.spread(&on_foot, period, false, Some(&wanted[city.transit.stations..]), &mut t.space).to_vec();
+    // By bike to a metro station.
+    let mut by_bike = Vec::new();
+    let mut taken = std::collections::HashMap::new();
+    let here = city.nearest_bike(middle, &mut t.near);
+    if let Some((bike, walk)) = here {
+        for s in 0..city.transit.stations {
+            let d = metres(middle, city.transit.spots[s]);
+            if let (true, Some((there, m))) = ((BIKE_TO_METRO_M.0..=BIKE_TO_METRO_M.1).contains(&d), city.bike_at_metro[s]) {
+                let ride = city.riding(metres(city.bike_spots[bike], city.bike_spots[there]));
+                by_bike.push((s, Reach::start(city.on_foot(walk + m), rules).later(ride)));
+                taken.insert(s, (bike, there, ride));
+            }
+        }
+    }
+    let rush = period == 1 || period == 3;
+    let delay = |d: (u32, u32)| if rush { d.0 } else { d.1 };
+
+    group
+        .iter()
+        .enumerate()
+        .map(|(number, &j)| {
+            let journey = &journeys[j];
+            let (person, b) = (&who[journey.person], &things[journey.person]);
+            let (a, z) = (city.points[journey.from], city.points[journey.to]);
+            let straight = metres(a, z);
+            let felt_per_dollar = 60.0 / f64::from(b.value_of_time);
+            let felt_walk = f64::from(rules.walk) / 100.0 * f64::from(b.walk_bother) / 100.0 / 60.0;
+            let mut c = Costs { options: [NONE; WAYS], seconds: [0; WAYS], metro: [None; 2], bike: [None; 2], bike_after: 0 };
+            let mut set = |way: Way, seconds: u32, option: Option_| {
+                c.options[way as usize] = option;
+                c.seconds[way as usize] = seconds;
+            };
+            let plain = |minutes: f64| Option_ { minutes: minutes as f32, metro: false, bus: false };
+
+            // Metres on foot along the streets; far away an estimate is enough to rule walking out.
+            let along = if straight <= LONGEST_BIKE_M {
+                t.walk.fastest(&city.walk, &city.guides[2], journey.from, journey.to, |l| city.walk.links()[l].free_flow())
+            } else {
+                None
+            };
+            let on_foot = along.as_ref().map_or(city.on_foot(straight) * 2, |a| (a.0 / 1000) as u32);
+            if along.is_some() && straight <= LONGEST_WALK_M {
+                set(Way::Walk, on_foot, plain(f64::from(on_foot) * felt_walk));
+            }
+            let old_enough = person.age.is_none_or(|a| a >= 2);
+            let bike_there = city.nearest_bike(z, &mut t.near);
+            if let (true, true, Some((s, d))) = (old_enough, along.is_some(), bike_there) {
+                if let Some((s0, d0)) = city.nearest_bike(a, &mut t.near).filter(|x| x.0 != s) {
+                    // As much longer than the usual detour as the way on foot is, for example around a river.
+                    let straight = metres(city.bike_spots[s0], city.bike_spots[s]).max(on_foot * 1000 / rules.walk_s_per_km);
+                    let (walk, ride) = (city.on_foot(d0 + d), city.riding(straight));
+                    set(
+                        Way::Bike,
+                        walk + ride,
+                        plain(f64::from(ride) / 60.0 + f64::from(walk) * felt_walk + 5.0 * felt_per_dollar),
+                    );
+                    c.bike[0] = Some((s0, s, ride));
+                }
+            }
+
+            // The metro and buses.
+            let pays = person.role == Role::Neither;
+            city.transit.walk_to_stops(z, &mut starts);
+            let last = |from: &[Reach]| {
+                let ways = starts.iter().filter(|s| from[s.0].possible()).map(|&(s, walk)| from[s].walked(walk, rules));
+                ways.min_by_key(|r| r.cost)
+            };
+            let best = last(&all);
+            let by_bus = last(&bus).filter(|r| Some(r.cost) != best.map(|b| b.cost));
+            for (way, r) in [(Way::Transit, best), (Way::BusOnly, by_bus)] {
+                if let Some(r) = r {
+                    c.options[way as usize] = felt(&r, b, pays, rules);
+                    c.seconds[way as usize] = r.time;
+                }
+            }
+            c.metro[0] = best.and_then(|r| r.metro);
+            if old_enough {
+                let onward = by_bike.iter().filter_map(|(s, to_metro)| {
+                    let r = last(&city.from_station[period][*s]).filter(|r| r.metro.is_some())?;
+                    Some((to_metro.then(&r), None))
+                });
+                let first = onward.min_by_key(|w: &(Reach, Option<(usize, usize, u32, u32)>)| w.0.cost);
+                let then = bike_there.and_then(|(bike, walk)| {
+                    let ways = (0..city.transit.stations).filter_map(|s| {
+                        let d = metres(z, city.transit.spots[s]);
+                        let (there, m) = city.bike_at_metro[s]?;
+                        if !(BIKE_TO_METRO_M.0..=BIKE_TO_METRO_M.1).contains(&d) || all[s].metro.is_none() || !all[s].possible() {
+                            return None;
+                        }
+                        let ride = city.riding(metres(city.bike_spots[bike], city.bike_spots[there]));
+                        let r = all[s].walked(city.on_foot(walk + m), rules).later(ride);
+                        Some((r, Some((there, bike, ride, all[s].time + city.on_foot(m)))))
+                    });
+                    ways.min_by_key(|w| w.0.cost)
+                });
+                if let Some((r, end)) = first.into_iter().chain(then).min_by_key(|w| w.0.cost) {
+                    c.options[Way::BikeAndMetro as usize] = felt(&r, b, pays, rules);
+                    c.seconds[Way::BikeAndMetro as usize] = r.time;
+                    c.metro[1] = r.metro;
+                    if let Some((s0, s1, ride, after)) = end {
+                        c.bike[1] = Some((s0, s1, ride));
+                        c.bike_after = after;
+                    } else {
+                        c.bike[1] = r.metro.and_then(|m| taken.get(&(m.0 as usize)).copied());
+                        c.bike_after = here.map_or(0, |h| city.on_foot(h.1));
+                    }
+                }
+            }
+
+            // Vehicles.
+            let p = &city.prices;
+            for (guide, own, along, late, (per_km, per_leg, extra), ways) in [
+                (0, b.car, b.car_at_home, delay(p.car_delay), p.car, (Way::Car, Way::CarPassenger)),
+                (
+                    1,
+                    b.motorcycle,
+                    b.motorcycle_at_home,
+                    delay(p.motorcycle_delay),
+                    p.motorcycle,
+                    (Way::Motorcycle, Way::MotorcyclePassenger),
+                ),
+            ] {
+                if !own && !along {
+                    continue;
+                }
+                let Some((ms, metres)) = trees[guide][number].filter(|_| journey.from != journey.to) else { continue };
+                let km = f64::from(metres) / 1000.0;
+                let seconds = (u64::from(ms) * u64::from(late) / 100_000) as u32;
+                let minutes = f64::from(seconds) / 60.0 + extra + (km * per_km + per_leg) * felt_per_dollar;
+                let way = if own { ways.0 } else { ways.1 };
+                c.options[way as usize] = plain(minutes);
+                c.seconds[way as usize] = seconds + (extra * 60.0) as u32;
+            }
+            if c.options.iter().all(|o| !o.minutes.is_finite()) {
+                // Nothing else goes there: on foot after all, however far.
+                c.options[0] = plain(f64::from(on_foot) * felt_walk);
+                c.seconds[0] = on_foot;
+            }
+            c
+        })
+        .collect()
+}
+
+fn percent(part: f64, all: f64) -> f64 {
+    (part / all.max(1e-9) * 1000.0).round() / 10.0
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let [zones_path, roads_path, modes_path, options @ ..] = args else {
+        return Err(
+            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--trips FILE] [--metro-od FILE]"
+                .into(),
+        );
+    };
+    let (file, _, mut town) = people::read(zones_path)?;
+    let mut g = Guesses { at_work_percent: file.at_work_percent, ..Guesses::default() };
+    let (mut seed, mut trips_path, mut od_path, mut prices) = (1, None, None, Prices::default());
+    let mut rules = Rules::default();
+    for pair in options.chunks(2) {
+        let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
+        let number = || value.parse::<f64>().map_err(|_| format!("{name}: {value} is not a number"));
+        match name.as_str() {
+            "--seed" => seed = number()? as u64,
+            "--sample" => g.sample = number()? as u64,
+            "--trips" => trips_path = Some(value.clone()),
+            "--metro-od" => od_path = Some(value.clone()),
+            "--value-of-time" => prices.value_of_time = number()? as u32,
+            "--scale" => prices.taste.scale = number()?,
+            "--passenger" => prices.taste.passenger = number()?,
+            "--wait" => rules.wait = number()? as u32,
+            "--walk" => rules.walk = number()? as u32,
+            "--change-s" => rules.change_s = number()? as u32,
+            _ => return Err(format!("unknown option {name}")),
+        }
+    }
+    let clock = std::time::Instant::now();
+    let step = |what: &str| eprintln!("{:>6.1} s  {what}", clock.elapsed().as_secs_f64());
+    let network = roads::read(roads_path)?;
+    let text = std::fs::read_to_string(modes_path).map_err(|e| format!("{modes_path}: {e}"))?;
+    let modes: Modes = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if modes.zones.len() != town.zones.len() {
+        return Err("the zones of the two files differ".into());
+    }
+    let points: Vec<Spot> = network.points.iter().map(|p| spot(p.0, p.1)).collect();
+    town.spots = points.clone();
+    let who = populate(&town, &g, seed)?;
+    let part = |v: &[u64]| v.iter().map(|n| (n + g.sample / 2) / g.sample).collect::<Vec<u64>>();
+    let owned = Owned { cars: part(&modes.cars), motorcycles: part(&modes.motorcycles) };
+    let things = equip(&who, &owned, prices.value_of_time, seed);
+    step("people and what they own");
+
+    // The city.
+    let drive = Network::new(network.points.len(), roads::links(&network)?)?;
+    let walk = Network::new(network.points.len(), roads::footways(&network)?)?;
+    let middle = (0..points.len()).min_by_key(|&i| metres(points[i], spot(121.517, 25.047))).ok_or("no points")?;
+    let guides = {
+        let made = shared(
+            3,
+            || (),
+            |i, ()| match i {
+                0 => Guide::new(&drive, Mode::Car, middle, 24),
+                1 => Guide::new(&drive, Mode::Motorcycle, middle, 24),
+                _ => Guide::new(&walk, Mode::Car, middle, 24),
+            },
+        );
+        <[Guide; 3]>::try_from(made).map_err(|_| "guides")?
+    };
+    let stations = modes.transit.metro_stations.len();
+    let mut lines: Vec<&str> = modes.transit.patterns.iter().map(|p| p.line.as_str()).filter(|l| !l.is_empty()).collect();
+    lines.sort_unstable();
+    lines.dedup();
+    let patterns = modes.transit.patterns.iter().map(|p| Pattern {
+        platform: lines.binary_search(&p.line.as_str()).ok(),
+        stops: p.stops.clone(),
+        seconds: p.seconds.clone(),
+        headway: p.headway.clone(),
+    });
+    let spots: Vec<Spot> = modes.transit.stops.iter().map(|s| spot(s.0, s.1)).collect();
+    let transit = Transit::new(spots, stations, patterns.collect(), &modes.transit.transfers, rules)?;
+    let bike_spots: Vec<Spot> = modes.bikes.iter().map(|b| spot(b.1, b.2)).collect();
+    let bike_grid = Grid::new(bike_spots.clone(), 300);
+    let mut near = Vec::new();
+    let bike_at_metro = (0..stations)
+        .map(|s| {
+            bike_grid.near(transit.spots[s], 300, &mut near);
+            near.iter().copied().min_by_key(|n| (n.1, n.0))
+        })
+        .collect();
+    let periods = modes.periods.len();
+    let from_station = shared(
+        periods * stations,
+        || transit.workspace(),
+        |i, space| {
+            let start = [(i % stations, Reach::start(0, &transit.rules))];
+            transit.spread(&start, i / stations, true, None, space).to_vec()
+        },
+    );
+    let from_station: Vec<Vec<Vec<Reach>>> = from_station.chunks(stations).map(<[_]>::to_vec).collect();
+    let city = City {
+        points,
+        walk,
+        guides,
+        transit,
+        periods: modes.periods.clone(),
+        bikes: &modes.bikes,
+        bike_spots,
+        bike_grid,
+        bike_at_metro,
+        bike_speed: modes.rides.calibrate.median_straight_m_per_s,
+        prices,
+        from_station,
+    };
+    step("roads, metro and buses");
+
+    // Journeys, in tours from home to home.
+    let mut journeys = Vec::new();
+    let mut tours: Vec<(usize, std::ops::Range<usize>)> = Vec::new();
+    for (i, c) in who.iter().enumerate() {
+        let mut begin = journeys.len();
+        for w in c.day.windows(2) {
+            let to_be_there = w[0].kind == Kind::Home;
+            let at = if to_be_there { w[1].from } else { w[0].until };
+            journeys.push(Journey { person: i, from: w[0].point, to: w[1].point, at, to_be_there });
+            if w[1].kind == Kind::Home {
+                tours.push((i, begin..journeys.len()));
+                begin = journeys.len();
+            }
+        }
+    }
+    let mut order: Vec<_> = journeys
+        .iter()
+        .enumerate()
+        .map(|(j, x)| {
+            let p = city.points[x.from];
+            ((p.0.div_euclid(CELL_M), p.1.div_euclid(CELL_M), city.period(x.at)), j)
+        })
+        .collect();
+    order.sort_unstable();
+    // Neighbourhoods, and in each the journeys by time of day.
+    let places: Vec<Vec<(usize, Vec<usize>)>> = order
+        .chunk_by(|a, b| (a.0 .0, a.0 .1) == (b.0 .0, b.0 .1))
+        .map(|c| c.chunk_by(|a, b| a.0 == b.0).map(|c| (c[0].0 .2, c.iter().map(|x| x.1).collect())).collect())
+        .collect();
+    let tools = || Tools { walk: Search::new(&city.walk), space: city.transit.workspace(), near: Vec::new(), city: &city };
+    let found = shared(places.len(), tools, |i, t| {
+        // The drive is worked out from one point in the middle of the list.
+        let all: Vec<usize> = places[i].iter().flat_map(|g| g.1.iter().copied()).collect();
+        let from = journeys[all[all.len() / 2]].from;
+        let to: Vec<usize> = all.iter().map(|&j| journeys[j].to).collect();
+        let trees: [Tree; 2] = std::array::from_fn(|k| city.guides[k].times_to(from, &to));
+        let mut done = 0;
+        let one = |(period, group): &(usize, Vec<usize>)| {
+            let part = done..done + group.len();
+            done = part.end;
+            costs(group, &[&trees[0][part.clone()], &trees[1][part]], &journeys, &who, &things, *period, t)
+        };
+        places[i].iter().map(one).collect::<Vec<_>>()
+    });
+    let mut cost: Vec<Option<Costs>> = vec![None; journeys.len()];
+    for ((_, group), list) in places.iter().flatten().zip(found.into_iter().flatten()) {
+        for (&j, c) in group.iter().zip(list) {
+            cost[j] = Some(c);
+        }
+    }
+    let cost: Vec<Costs> = cost.into_iter().map(|c| c.expect("every journey is in a group")).collect();
+    step("what every way would take");
+
+    // The choice.
+    let cities = ["臺北市", "新北市"];
+    let wanted = cities.map(|c| {
+        let s = &modes.surveys[c];
+        [s.walk, s.bike, s.metro, s.bus, s.motorcycle, s.car]
+    });
+    let choices: Vec<Tour> = tours
+        .iter()
+        .map(|(i, legs)| {
+            let c = &who[*i];
+            let resident = c.home < modes.zones.len();
+            let group = usize::from(!resident || !modes.zones[c.home].starts_with(cities[0]));
+            let legs = legs.clone().map(|j| {
+                let far = metres(city.points[journeys[j].from], city.points[journeys[j].to]) >= 500;
+                // The survey asks people of 15 and over.
+                Leg { options: cost[j].options, surveyed: far && resident && c.age.is_some_and(|a| a >= 3) }
+            });
+            Tour { group, legs: legs.collect() }
+        })
+        .collect();
+    let (weights, expected) = tune(&choices, &wanted, &prices.taste, 40);
+    let mut random = Random(seed ^ 0x5eed_0dd5);
+    let mut way = vec![Way::Walk; journeys.len()];
+    for ((_, legs), tour) in tours.iter().zip(&choices) {
+        for (j, w) in legs.clone().zip(choose(tour, &weights[tour.group], &prices.taste, &mut random)) {
+            way[j] = w;
+        }
+    }
+    step("everybody has chosen");
+
+    let start_s = |j: usize| {
+        let x = &journeys[j];
+        if x.to_be_there {
+            (x.at * 60).saturating_sub(cost[j].seconds[way[j] as usize])
+        } else {
+            x.at * 60
+        }
+    };
+    let mut count = [0u64; WAYS];
+    let mut km = [0u64; WAYS];
+    for (j, w) in way.iter().enumerate() {
+        count[*w as usize] += 1;
+        km[*w as usize] += u64::from(metres(city.points[journeys[j].from], city.points[journeys[j].to]));
+    }
+    let all_ways = [
+        Way::Walk,
+        Way::Bike,
+        Way::Transit,
+        Way::BusOnly,
+        Way::BikeAndMetro,
+        Way::Car,
+        Way::CarPassenger,
+        Way::Motorcycle,
+        Way::MotorcyclePassenger,
+    ];
+    let by_way: serde_json::Map<String, Value> = all_ways
+        .iter()
+        .map(|&w| {
+            let n = count[w as usize];
+            let mean = km[w as usize] as f64 / 1000.0 / n.max(1) as f64;
+            (format!("{w:?}"), json!({"trips": n * g.sample, "mean_straight_km": (mean * 10.0).round() / 10.0}))
+        })
+        .collect();
+
+    // How long people from New Taipei expect to travel to work or school, against what they told the survey.
+    let mut commute = [0u64; 7];
+    for (j, x) in journeys.iter().enumerate() {
+        let c = &who[x.person];
+        let first = j == 0 || journeys[j - 1].person != x.person;
+        let studies_or_works = matches!(c.day[1].kind, Kind::Work | Kind::School);
+        if first
+            && studies_or_works
+            && c.home < modes.zones.len()
+            && modes.zones[c.home].starts_with(cities[1])
+            && c.age >= Some(3)
+        {
+            commute[(cost[j].seconds[way[j] as usize] as usize / 600).min(6)] += 1;
+        }
+    }
+    let of_all = commute.iter().sum::<u64>() as f64;
+
+    let report = json!({
+        "citizens": who.len(), "each_stands_for": g.sample, "trips": journeys.len(),
+        "with_car": things.iter().filter(|b| b.car).count(), "with_motorcycle": things.iter().filter(|b| b.motorcycle).count(),
+        "ways": by_way,
+        "shares_fitted_to_surveys": cities.iter().enumerate().map(|(k, c)| {
+            let sum: f64 = wanted[k].iter().sum();
+            let row = |v: &dyn Fn(usize) -> f64| ["walk", "bike", "metro", "bus", "motorcycle", "car"].iter().enumerate()
+                .map(|(i, n)| (n.to_string(), json!(v(i)))).collect::<serde_json::Map<_, _>>();
+            (c.to_string(), json!({
+                "survey": row(&|i| percent(wanted[k][i], sum)), "model": row(&|i| percent(expected[k][i], 1.0)),
+                "weights": row(&|i| (weights[k][i] * 1000.0).round() / 1000.0),
+            }))
+        }).collect::<serde_json::Map<_, _>>(),
+        "commute_minutes_new_taipei": {
+            "survey": modes.surveys[cities[1]].commute_minutes, "model": commute.map(|n| percent(n as f64, of_all)),
+        },
+        "bikes": bikes(&city, &modes, &cost, &way, &start_s, g.sample, seed),
+        "metro": metro(&modes, &cost, &way, g.sample, od_path.as_deref())?,
+    });
+    step("bikes");
+    if let Some(path) = trips_path {
+        let write = || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
+            writeln!(f, "citizen,way,from_point,to_point,start_s,expected_s")?;
+            for (j, x) in journeys.iter().enumerate() {
+                let expected = cost[j].seconds[way[j] as usize];
+                writeln!(f, "{},{:?},{},{},{},{expected}", x.person, way[j], x.from, x.to, start_s(j))?;
+            }
+            f.flush()
+        };
+        write().map_err(|e| format!("{path}: {e}"))?;
+        step("trips written");
+    }
+    println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
+fn bikes(
+    city: &City,
+    modes: &Modes,
+    cost: &[Costs],
+    way: &[Way],
+    start_s: &dyn Fn(usize) -> u32,
+    sample: u64,
+    seed: u64,
+) -> Value {
+    let mut near = Vec::new();
+    let stations: Vec<Station> = city
+        .bikes
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            city.bike_grid.near(city.bike_spots[i], 1_500, &mut near);
+            near.sort_unstable_by_key(|n| (n.1, n.0));
+            let others = near.iter().filter(|n| n.0 != i).map(|&(s, d)| (s, city.on_foot(d))).collect();
+            Station { docks: b.3, bikes: b.4, others }
+        })
+        .collect();
+    // One citizen stands for several riders, who set out within a quarter of an hour.
+    let mut random = Random(seed ^ 0xb1ce);
+    let mut rides = Vec::new();
+    for (j, w) in way.iter().enumerate() {
+        let c = &cost[j];
+        let (ride, before) = match w {
+            Way::Bike => (c.bike[0], 0),
+            Way::BikeAndMetro => (c.bike[1], c.bike_after),
+            _ => continue,
+        };
+        let Some((from, to, ride)) = ride else { continue };
+        for _ in 0..sample {
+            let start = (start_s(j) + before + random.below(900) as u32).saturating_sub(450);
+            rides.push(BikeRide { start, ride, from, to });
+        }
+    }
+    let out = borrow(&stations, &rides);
+    // Only rides from stations in Taipei are published.
+    let taipei: Vec<&BikeRide> = rides.iter().filter(|r| city.bikes[r.from].5 == "TPE").collect();
+    let mut by_hour = vec![0u64; 24];
+    let mut by_half_km = vec![0u64; 13];
+    for r in &taipei {
+        by_hour[(r.start as usize / 3600) % 24] += 1;
+        by_half_km[(metres(city.bike_spots[r.from], city.bike_spots[r.to]) as usize / 500).min(12)] += 1;
+    }
+    let made = taipei.len() as u64;
+    // Half the summed difference between two distributions, in percent.
+    let apart = |a: &[u64], b: &[u64]| {
+        let (sa, sb) = (a.iter().sum::<u64>() as f64, b.iter().sum::<u64>() as f64);
+        percent(a.iter().zip(b).map(|(x, y)| (*x as f64 / sa.max(1.0) - *y as f64 / sb).abs()).sum::<f64>() / 2.0, 1.0)
+    };
+    let real = &modes.rides.validate;
+    json!({
+        "rides": rides.len(), "from_taipei": made, "real_from_taipei": real.rides, "real_in_the_other_weeks": modes.rides.calibrate.rides,
+        "wrong_hour_percent": apart(&by_hour, &real.by_hour), "wrong_distance_percent": apart(&by_half_km, &real.by_half_km),
+        "by_hour": by_hour, "by_half_km": by_half_km,
+        "no_bike": out.no_bike, "from_another_station": out.elsewhere, "returned_elsewhere": out.returned_elsewhere,
+        "waits_for_a_dock": out.waits, "left_far_away": out.far_away,
+        "bikes_before_and_after": [stations.iter().map(|s| u64::from(s.bikes)).sum::<u64>(), out.bikes_at_end.iter().map(|b| u64::from(*b)).sum::<u64>()],
+    })
+}
+
+fn metro(modes: &Modes, cost: &[Costs], way: &[Way], sample: u64, path: Option<&str>) -> Result<Value, String> {
+    let mut pairs = std::collections::BTreeMap::new();
+    for (c, w) in cost.iter().zip(way) {
+        let trip = match w {
+            Way::Transit => c.metro[0],
+            Way::BikeAndMetro => c.metro[1],
+            _ => None,
+        };
+        if let Some(pair) = trip {
+            *pairs.entry(pair).or_insert(0) += sample;
+        }
+    }
+    if let Some(path) = path {
+        let write = || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(path)?);
+            writeln!(f, "origin,destination,trips")?;
+            for ((a, b), n) in &pairs {
+                let name = |s: u16| &modes.transit.metro_stations[s as usize];
+                writeln!(f, "{},{},{n}", name(*a), name(*b))?;
+            }
+            f.flush()
+        };
+        write().map_err(|e| format!("{path}: {e}"))?;
+    }
+    Ok(json!({"trips": pairs.values().sum::<u64>()}))
+}

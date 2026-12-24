@@ -1,4 +1,4 @@
-"""Consistency of the committed metro, bus, road and population packages. Run after rebuilding it; CI runs it too.
+"""Consistency of the committed metro, bus, road, population and mode packages. Run after rebuilding it; CI runs it too.
 
     python3 pipeline/transit/check_package.py
 """
@@ -15,6 +15,7 @@ BUS = PACKAGE.parent / "bus" / "network.json.gz"
 BUS_TIMES = BUS.parent / "times.json.gz"
 ROADS = PACKAGE.parent / "roads" / "network.json.gz"
 POPULATION = PACKAGE.parent / "population" / "zones.json.gz"
+MODES = PACKAGE.parent / "modes" / "modes.json.gz"
 
 
 def network_problems(net: dict) -> list[str]:
@@ -164,6 +165,28 @@ def population_problems(town: dict, points: int, roads_sha256: str) -> list[str]
     return out
 
 
+
+def mode_problems(m: dict, zones: list[str], roads_sha256: str) -> list[str]:
+    out = []
+    if m["roads_sha256"] != roads_sha256:
+        out.append("made with another road network: run pipeline/modes/mode_data.py again")
+    if m["zones"] != zones or not len(m["cars"]) == len(m["motorcycles"]) == len(zones):
+        out.append("zones differ from the population package")
+    if any(not 0 <= bikes <= docks for *_, docks, bikes, _ in m["bikes"]):
+        out.append("a bike station with more bikes than docks")
+    stops, metro, periods = len(m["transit"]["stops"]), len(m["transit"]["metro_stations"]), len(m["periods"])
+    if any(a[1] != b[0] for a, b in zip(m["periods"], m["periods"][1:])):
+        out.append("a gap between the times of day")
+    for i, p in enumerate(m["transit"]["patterns"]):
+        if any(not 0 <= s < (metro if p["line"] else stops) for s in p["stops"]):
+            out.append(f"line {i}: no such stop")
+        if len(p["headway"]) != periods or len(p["seconds"]) != periods or any(len(s) + 1 != len(p["stops"]) for s in p["seconds"]):
+            out.append(f"line {i}: times do not fit the stops")
+        if any(t <= 0 for s in p["seconds"] for t in s):
+            out.append(f"line {i}: takes no time")
+    return out
+
+
 def main() -> int:
     net = json.loads((PACKAGE / "network.json").read_text("utf-8"))
     problems = network_problems(net)
@@ -179,7 +202,9 @@ def main() -> int:
     problems += [f"roads: {p}" for p in road_problems(roads)]
     town = json.loads(gzip.decompress(POPULATION.read_bytes()))
     problems += [f"population: {p}" for p in population_problems(town, len(roads["points"]), hashlib.sha256(ROADS.read_bytes()).hexdigest())]
-    print("\n".join(problems) or "metro, bus, road and population packages are consistent")
+    modes = json.loads(gzip.decompress(MODES.read_bytes()))
+    problems += [f"modes: {p}" for p in mode_problems(modes, [z["name"] for z in town["zones"]], hashlib.sha256(ROADS.read_bytes()).hexdigest())]
+    print("\n".join(problems) or "metro, bus, road, population and mode packages are consistent")
     return 1 if problems else 0
 
 

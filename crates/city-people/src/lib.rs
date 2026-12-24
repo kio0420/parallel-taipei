@@ -54,8 +54,8 @@ pub struct Outside {
 pub struct Town {
     pub zones: Vec<Zone>,
     pub outside: Vec<Outside>,
-    /// Between all zones and outside places.
-    pub distance_m: Vec<Vec<u64>>,
+    /// Metres east and north of every road point.
+    pub spots: Vec<(i32, i32)>,
     /// Weight of each hour of the day.
     pub arrive_work: Vec<u64>,
     pub leave_work: Vec<u64>,
@@ -72,14 +72,14 @@ pub struct Guesses {
     pub leisure: u64,
     /// How much likelier somebody without work or school today is to go out for these.
     pub idle_weight: u64,
-    /// Distance at which another district draws half as much for an outing.
+    /// A shop this much farther from home draws half as many. Errands go twice as far, leisure four times.
     pub halving_m: u64,
 }
 
 impl Default for Guesses {
     fn default() -> Self {
         // 14.3 and 16.8 trips per 44.2 to work are Taipei's survey of 2024; the rest are guesses.
-        Guesses { sample: 10, at_work_percent: 90, shop: 324, errand: 380, leisure: 226, idle_weight: 3, halving_m: 2_500 }
+        Guesses { sample: 10, at_work_percent: 90, shop: 324, errand: 380, leisure: 226, idle_weight: 3, halving_m: 500 }
     }
 }
 
@@ -195,8 +195,13 @@ fn check(town: &Town, g: &Guesses) -> Result<(), String> {
     if g.sample == 0 || g.halving_m == 0 || g.at_work_percent > 100 {
         return Err("bad guesses".into());
     }
-    if town.distance_m.len() != all || town.distance_m.iter().any(|r| r.len() != all) {
-        return Err("distances do not fit the zones".into());
+    let used = town.zones.iter().flat_map(|z| {
+        let lived = z.villages.iter().flat_map(|v| v.1.iter().copied());
+        let gone_to = [&z.work, &z.shop, &z.leisure, &z.errand].into_iter().chain(&z.schools);
+        lived.chain(gone_to.flat_map(|p| p.iter().map(|w| w.0)))
+    });
+    if used.chain(town.outside.iter().flat_map(|o| o.points.iter().copied())).any(|p| p >= town.spots.len()) {
+        return Err("a place that is not a road point".into());
     }
     for (i, z) in town.zones.iter().enumerate() {
         let bad = |what: &str| Err(format!("zone {i}: {what}"));
@@ -334,7 +339,10 @@ pub fn populate(town: &Town, g: &Guesses, seed: u64) -> Result<Vec<Citizen>, Str
             let away = if let Some(l) = level(p) {
                 school_to[l].next().map(|to| {
                     let (from, until) = school_hours(random, l);
-                    (Kind::School, to, random.one(&town.zones[to].schools[l]), from, until)
+                    // Children go to a school near home: the nearest of three draws.
+                    let draws = if l < 2 { 3 } else { 1 };
+                    let drawn = (0..draws).filter_map(|_| random.one(&town.zones[to].schools[l]));
+                    (Kind::School, to, drawn.min_by_key(|&s| (metres(town, home.point, s), s)), from, until)
                 })
             } else if p.1 == Role::Worker && going_to_work.next() == Some(true) {
                 work_to.next().map(|to| work(random, town, to))
@@ -396,26 +404,20 @@ fn outings(random: &mut Random, town: &Town, g: &Guesses, commuting: u64, people
         wanted.extend(std::iter::repeat_n(kind, count(n)));
     }
     random.shuffle(&mut wanted);
-    // Where people of each zone go: opportunities, halved for every `halving_m` further away.
-    let pull = |home: usize, kind: Kind| -> Vec<u64> {
-        let own = town.distance_m[home][home];
-        (0..town.zones.len())
-            .map(|z| {
-                let places: u64 = places(&town.zones[z], kind).iter().map(|p| p.1).sum();
-                let halvings = town.distance_m[home][z].saturating_sub(own) / g.halving_m;
-                (places << 20) >> halvings.min(40)
-            })
-            .collect()
-    };
+    // Where people go: opportunities in each block, halved for every so many metres from home.
+    let kinds = [(Kind::Shop, 1), (Kind::Errand, 2), (Kind::Leisure, 4)];
+    let blocks = kinds.map(|(kind, far)| Blocks::new(town, kind, g.halving_m * far));
     let mut pulls = std::collections::BTreeMap::new();
     let takers = random.spread(wanted.len(), able.iter().map(|&i| if free(&people[i]) { g.idle_weight } else { 1 }));
     let mut taken = vec![0u32; able.len()];
     for (kind, who) in wanted.into_iter().zip(takers) {
         let c = &mut people[able[who]];
-        let weights: &Vec<Weighted> =
-            pulls.entry((c.home, kind)).or_insert_with(|| pull(c.home, kind).into_iter().enumerate().collect());
-        let Some(zone) = random.one(weights) else { continue };
-        let Some(point) = random.one(places(&town.zones[zone], kind)) else { continue };
+        let which = kinds.iter().position(|k| k.0 == kind).expect("only these are wanted");
+        let near = block(town.spots[c.day[0].point]);
+        let weights: &Vec<Weighted> = pulls.entry((near, which)).or_insert_with(|| blocks[which].pull(near));
+        let Some(there) = random.one(weights) else { continue };
+        let Some(place) = random.one(&blocks[which].places[there].1) else { continue };
+        let (zone, point) = blocks[which].known[place];
         let long = match kind {
             Kind::Shop => random.between(30, 90),
             Kind::Errand => random.between(30, 120),
@@ -443,6 +445,59 @@ fn outings(random: &mut Random, town: &Town, g: &Guesses, commuting: u64, people
             c.day.push(stop);
             c.day.push(Activity { from: stop.until, ..home });
         }
+    }
+}
+
+fn metres(town: &Town, a: usize, b: usize) -> u64 {
+    apart(town.spots[a], town.spots[b])
+}
+
+fn apart(a: (i32, i32), b: (i32, i32)) -> u64 {
+    let (x, y) = (i64::from(a.0 - b.0), i64::from(a.1 - b.1));
+    ((x * x + y * y) as u64).isqrt()
+}
+
+const BLOCK_M: i32 = 400;
+
+fn block(at: (i32, i32)) -> (i32, i32) {
+    (at.0.div_euclid(BLOCK_M), at.1.div_euclid(BLOCK_M))
+}
+
+/// Places of one kind, by square block.
+struct Blocks {
+    /// Zone and road point of every place.
+    known: Vec<(usize, usize)>,
+    /// Block, and its places with their weights.
+    places: Vec<((i32, i32), Vec<Weighted>)>,
+    halving_m: u64,
+}
+
+impl Blocks {
+    fn new(town: &Town, kind: Kind, halving_m: u64) -> Blocks {
+        let mut known = Vec::new();
+        let mut by_block = std::collections::BTreeMap::<_, Vec<Weighted>>::new();
+        for (z, zone) in town.zones.iter().enumerate() {
+            for &(point, weight) in places(zone, kind) {
+                by_block.entry(block(town.spots[point])).or_default().push((known.len(), weight));
+                known.push((z, point));
+            }
+        }
+        Blocks { known, places: by_block.into_iter().collect(), halving_m }
+    }
+
+    /// Weight of every block for somebody living in block `home`.
+    fn pull(&self, home: (i32, i32)) -> Vec<Weighted> {
+        // 65536 / 2^(k/8)
+        const EIGHTHS: [u64; 8] = [65_536, 60_097, 55_109, 50_535, 46_341, 42_495, 38_968, 35_734];
+        self.places
+            .iter()
+            .enumerate()
+            .map(|(i, (at, places))| {
+                let eighths = apart(home, *at) * BLOCK_M as u64 * 8 / self.halving_m;
+                let weight: u64 = places.iter().map(|p| p.1).sum();
+                (i, ((weight * EIGHTHS[(eighths % 8) as usize]) << 16) >> (eighths / 8).min(48))
+            })
+            .collect()
     }
 }
 

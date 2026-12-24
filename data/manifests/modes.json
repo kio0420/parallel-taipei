@@ -1,0 +1,76 @@
+{
+ "samples": [
+  {
+   "id": "vehicles_taipei",
+   "file": "vehicles_taipei.csv",
+   "page": "https://data.gov.tw/dataset/132097",
+   "url": "https://tsis.dbas.gov.taipei/statis/webMain.aspx?sys=220&ymf=10801&kind=21&type=0&funid=a04002202&cycle=1&outmode=12&compmode=0&outkind=3&deflst=2&nzo=1",
+   "bytes_requested": null,
+   "bytes": 100370,
+   "sha256": "4a536458222d405d8e06d8e88b07d7609282243b7a9832c4f765f66ab68e77af",
+   "downloaded": "2026-12-24",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "臺北市各區機動車輛登記數，用 2026-10"
+  },
+  {
+   "id": "vehicles_counties",
+   "file": "vehicles_counties.csv",
+   "page": "https://data.gov.tw/dataset/6500",
+   "url": "https://ws.ndc.gov.tw/Download.ashx?u=LzAwMS9hZG1pbmlzdHJhdG9yLzEwL3JlbGZpbGUvNTc4MS82Mzk2LzlhM2U1ZmI2LTRhNWMtNGRhOC05NGUzLTgxNjcwMWUwYTQ0OS5jc3Y%3d&n=Ni0zLTIg5Lqk6YCa6LK755So44CB5rG96LuK5pW45Y%2bK5qmf6LuK5pW4LmNzdg%3d%3d&icon=.csv&state=preview",
+   "bytes_requested": null,
+   "bytes": 3047,
+   "sha256": "1d33bd18e8f9e148358f8049e55581aa1cac5a13fcf3afa7796f84da43fdaa14",
+   "downloaded": "2026-12-24",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "各縣市汽車與機車數，用新北市 2024"
+  },
+  {
+   "id": "bikes_taipei",
+   "file": "bikes_taipei.json",
+   "page": "https://data.gov.tw/dataset/137993",
+   "url": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+   "bytes_requested": null,
+   "bytes": 959695,
+   "sha256": "9c81579c68b7b32253994617d6dfe880a7d4c88935071c3030186c6d581c0dca",
+   "downloaded": "2026-12-24",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "臺北市 YouBike 2.0 即時站況，2026-12-24 13:42；重抓會得到不同的車數"
+  },
+  {
+   "id": "bikes_new_taipei",
+   "file": "bikes_new_taipei.csv",
+   "page": "https://data.gov.tw/dataset/146969",
+   "url": "https://data.ntpc.gov.tw/api/datasets/010e5b15-3823-4b20-b401-b1cf000550c5/csv/file",
+   "bytes_requested": null,
+   "bytes": 413623,
+   "sha256": "85b3ebd04eea8df7ace35deab900a9edc14f8e3b63da3cc9edae61ff353a35f8",
+   "downloaded": "2026-12-24",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "新北市 YouBike 2.0 即時站況；重抓會得到不同的車數"
+  },
+  {
+   "id": "bike_rides",
+   "file": "bike_rides_202610.zip",
+   "page": "https://data.gov.tw/dataset/150635",
+   "url": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike_second_ticket_opendata/2026/2026-10/202610_YouBike2.0%E7%A5%A8%E8%AD%89%E5%88%B7%E5%8D%A1%E8%B3%87%E6%96%99.zip",
+   "bytes_requested": null,
+   "bytes": 143827894,
+   "sha256": "0d29cc7a2a2f5bd1c134e497335e9026730f134b8605ba191508b46df1302852",
+   "downloaded": "2026-12-24",
+   "licence": "政府資料開放授權條款第 1 版",
+   "note": "臺北市借出的 YouBike 每筆租借，2026-10"
+  },
+  {
+   "id": "new_taipei_modes",
+   "file": "new_taipei_modes.pdf",
+   "page": "https://www.bas.ntpc.gov.tw/",
+   "url": "https://www.bas.ntpc.gov.tw/uploaddowndoc?file=formdata%2F202308091826350.pdf&filedisplay=7-1%E5%BE%9E%E6%B0%91%E7%9C%BE%E6%97%A5%E5%B8%B8%E9%81%8B%E5%85%B7%E4%BD%BF%E7%94%A8%E6%83%85%E5%BD%A2%E7%9C%8B%E6%96%B0%E5%8C%97%E5%B8%82%E4%BA%A4%E9%80%9A%E9%81%8B%E8%BC%B8%E7%99%BC%E5%B1%95.pdf&flag=doc",
+   "bytes_requested": null,
+   "bytes": 828560,
+   "sha256": "082159dac9a5be0eec6875ba83d6a6aa6bb2d638f3bce3c991f6e9cb5039d662",
+   "downloaded": "2026-12-24",
+   "licence": "網站未標示開放授權；只引用統計數字並註明出處",
+   "note": "新北市主計處分析，轉載交通部 2022 年運具調查：運具比例、通勤時間、旅次目的"
+  }
+ ]
+}
