@@ -1,7 +1,7 @@
 //! Loads the road network of `pipeline/roads/road_network.py` and drives random trips on it.
 //! The trips only show that the network works; real ones come with T12 and T13.
 
-use city_core::{simulate, Kind, Link, Mode, Network, Trip};
+use city_core::{simulate, Kind, Link, Mode, Network, Traffic, Trip};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -74,7 +74,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             Trip { depart, mode, origin, dest }
         })
         .collect();
-    let out = simulate(&net, &all, &[])?;
+    let out = simulate(&net, &all, &[], Traffic::default())?;
     let count = |kind: Kind| out.records.iter().filter(|r| r.kind == kind).count();
     let time: u64 = out.records.iter().filter(|r| r.kind == Kind::Arrive).map(|r| r.time - all[r.vehicle].depart).sum();
     let report = json!({
