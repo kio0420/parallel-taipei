@@ -1,0 +1,79 @@
+{
+ "zones": 41,
+ "registered": 6449758,
+ "night": 7194838,
+ "pupils": {
+  "elementary": {
+   "living_here": 312005,
+   "places": 312320,
+   "places_without_address": 0
+  },
+  "junior": {
+   "living_here": 178471,
+   "places": 164721,
+   "places_without_address": 178
+  },
+  "senior": {
+   "living_here": 154136,
+   "places": 145664,
+   "places_without_address": 259
+  }
+ },
+ "workers": {
+  "census": 3509412,
+  "made": 3509412,
+  "share_of_age_group": [
+   0.0,
+   0.0,
+   0.0,
+   0.0,
+   0.07,
+   0.36,
+   0.82,
+   0.86,
+   0.78,
+   0.51,
+   0.1
+  ]
+ },
+ "school": {
+  "decay_per_km": 0.622,
+  "same_district": {
+   "census": 0.603,
+   "made": 0.603
+  }
+ },
+ "districts_without_room_for_jobs": [],
+ "commuters": {
+  "in": {
+   "桃園市": 117244,
+   "基隆市": 70231,
+   "宜蘭縣": 13480
+  },
+  "out": 125638
+ },
+ "work_trips": {
+  "decay_per_km": 0.139,
+  "leaving_the_county": {
+   "census": 0.285,
+   "gravity": 0.285,
+   "no_decay": 0.318
+  },
+  "mean_km": 6.4,
+  "mean_gap_other_county": {
+   "one_decay_for_all": 0.03,
+   "after_fitting": 0.0
+  },
+  "jobs_missed": 0.001,
+  "worst_jobs": []
+ },
+ "villages_without_streets": [
+  "新北市中和區灰󿾨里",
+  "新北市中和區瓦󿾨里",
+  "新北市新莊區富國里",
+  "新北市樹林區󿾵寮里",
+  "新北市瑞芳區濓新里",
+  "新北市瑞芳區濓洞里"
+ ],
+ "pupils_at_a_located_school": 0.91
+}
