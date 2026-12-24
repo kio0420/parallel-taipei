@@ -5,6 +5,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+city-core = { path = "../city-core" }
 city-people = { path = "../city-people" }
 
 [lints.rust]

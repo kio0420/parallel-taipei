@@ -1,40 +1,29 @@
 //! `city-cli drive`: all cars and motorcycles of the day on the roads at once.
 
 use city_core::{simulate_routes, Guide, Kind as Mark, LinkId, Mode, Network, Search, Traffic, Trip};
-use city_trips::metres;
+use city_trips::{metres, shared};
 use serde_json::json;
 
 use crate::day::spot;
 use crate::roads;
 
-struct Driver {
-    mode: Mode,
-    from: usize,
-    to: usize,
-    start_s: u32,
+/// How vehicles use the roads; A54 to A56 in docs/ASSUMPTIONS.md.
+pub fn in_taipei(scale: u64) -> Traffic {
+    Traffic {
+        scale,
+        motorcycle_space_percent: 25,
+        motorcycle_flow_percent: 25,
+        filter_mm: 50_000,
+        squeeze: Some(10_000),
+        credit_percent: 100,
+    }
 }
 
-/// Does `work` for every item on a few threads and returns the results in order.
-pub fn shared<T: Send, S>(items: usize, tools: impl Fn() -> S + Sync, work: impl Fn(usize, &mut S) -> T + Sync) -> Vec<T> {
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let mut parts: Vec<(usize, T)> = std::thread::scope(|s| {
-        let run = || {
-            let mut t = tools();
-            let mut out = Vec::new();
-            loop {
-                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if i >= items {
-                    return out;
-                }
-                out.push((i, work(i, &mut t)));
-            }
-        };
-        let all: Vec<_> = (0..threads).map(|_| s.spawn(run)).collect();
-        all.into_iter().flat_map(|h| h.join().expect("a worker failed")).collect()
-    });
-    parts.sort_by_key(|p| p.0);
-    parts.into_iter().map(|p| p.1).collect()
+pub struct Driver {
+    pub mode: Mode,
+    pub from: usize,
+    pub to: usize,
+    pub start_s: u32,
 }
 
 /// Rounds in which drivers pick their road; each round sees the traffic of those before.
@@ -43,7 +32,7 @@ const ROUNDS: usize = 10;
 /// A road for every driver. If all took the shortest one, a few streets would get many times the
 /// vehicles they can carry. So drivers choose in groups, and roads get slower as they fill up:
 /// 15% at capacity, and with the fourth power beyond (the usual BPR curve).
-fn spread_out(net: &Network, guides: &[Guide], drivers: &[Driver], traffic: Traffic) -> Vec<Option<Vec<LinkId>>> {
+pub fn spread_out(net: &Network, guides: &[Guide], drivers: &[Driver], traffic: Traffic) -> Vec<Option<Vec<LinkId>>> {
     const PART: usize = 500;
     const HOURS: usize = 30;
     let links = net.links();
@@ -67,7 +56,7 @@ fn spread_out(net: &Network, guides: &[Guide], drivers: &[Driver], traffic: Traf
                 part.map(|&d| {
                     let x = &drivers[d];
                     let hour = (x.start_s as usize / 3600).min(HOURS - 1);
-                    let time = |l: LinkId| u64::from(slow[l * HOURS + hour]);
+                    let time = |l: LinkId, _| u64::from(slow[l * HOURS + hour]);
                     search.fastest(net, &guides[usize::from(x.mode == Mode::Motorcycle)], x.from, x.to, time).map(|w| w.1)
                 })
                 .collect::<Vec<_>>()
@@ -96,14 +85,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 .into(),
         );
     };
-    let mut traffic = Traffic {
-        scale: 10,
-        motorcycle_space_percent: 25,
-        motorcycle_flow_percent: 25,
-        filter_mm: 50_000,
-        squeeze: Some(10_000),
-        credit_percent: 100,
-    };
+    let mut traffic = in_taipei(10);
     for pair in options.chunks(2) {
         let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
         let number = value.parse::<u64>().map_err(|_| format!("{name}: {value} is not a whole number"))?;

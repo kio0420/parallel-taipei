@@ -477,7 +477,7 @@ fn the_guided_search_finds_ways_as_quick_as_any() {
                 }
             }
             for (to, &want) in want.iter().enumerate() {
-                let got = search.fastest(&net, &guide, from, to, |l| slow[l]);
+                let got = search.fastest(&net, &guide, from, to, |l, _| slow[l]);
                 assert_eq!(got.as_ref().map_or(Ms::MAX, |g| g.0), want, "seed {seed}: {from} to {to}");
                 if let Some((time, way)) = got {
                     assert_eq!(way.iter().map(|&l| slow[l]).sum::<Ms>(), time);

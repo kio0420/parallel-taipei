@@ -144,15 +144,15 @@ impl Search {
         Search { best: vec![(FAR, 0, 0); net.nodes()], round: 0, heap: BinaryHeap::new() }
     }
 
-    /// Quickest way from node to node and the time it takes, when each link takes `time` of it,
-    /// which must not be less than in the empty network. None when there is no way.
+    /// Quickest way from node to node and the time it takes. `time` tells what a link takes for
+    /// somebody who enters it so long after the start, `Ms::MAX` if closed. It must not be less than in the empty network. None when there is no way.
     pub fn fastest(
         &mut self,
         net: &Network,
         guide: &Guide,
         from: NodeId,
         to: NodeId,
-        time: impl Fn(LinkId) -> Ms,
+        time: impl Fn(LinkId, Ms) -> Ms,
     ) -> Option<(Ms, Vec<LinkId>)> {
         self.round += 1;
         self.heap.clear();
@@ -168,7 +168,7 @@ impl Search {
                 continue;
             }
             for arc in guide.arcs_of(node) {
-                let then = t + time(arc.link as usize) as u32;
+                let Ok(then) = u32::try_from(time(arc.link as usize, Ms::from(t)).saturating_add(Ms::from(t))) else { continue };
                 let next = arc.to as usize;
                 let seen = &mut self.best[next];
                 if seen.1 != self.round || then < seen.0 {

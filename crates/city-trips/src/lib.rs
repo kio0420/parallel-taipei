@@ -5,11 +5,13 @@
 
 mod bikes;
 mod choice;
+mod learn;
 mod owners;
 mod transit;
 
 pub use bikes::{borrow, BikeRide, Outcome as BikeOutcome, Station};
-pub use choice::{choose, exp, tune, Leg, Option_, Taste, Tour, Way, NONE, WAYS};
+pub use choice::{choose, exp, tune, Leg, Option_, Taste, Tour, Way, Weights, NONE, WAYS};
+pub use learn::{learn, Drive, Learning, Place, Plans, Round, Stage};
 pub use owners::{equip, Belongings, Owned};
 pub use transit::{Grid, Pattern, Reach, Rules, Transit, Workspace};
 
@@ -41,6 +43,29 @@ impl Random {
     pub fn part(&mut self) -> f64 {
         (self.number() >> 11) as f64 / (1u64 << 53) as f64
     }
+}
+
+/// Does `work` for every item on a few threads and returns the results in order.
+pub fn shared<T: Send, S>(items: usize, tools: impl Fn() -> S + Sync, work: impl Fn(usize, &mut S) -> T + Sync) -> Vec<T> {
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut parts: Vec<(usize, T)> = std::thread::scope(|s| {
+        let run = || {
+            let mut t = tools();
+            let mut out = Vec::new();
+            loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= items {
+                    return out;
+                }
+                out.push((i, work(i, &mut t)));
+            }
+        };
+        let all: Vec<_> = (0..threads).map(|_| s.spawn(run)).collect();
+        all.into_iter().flat_map(|h| h.join().expect("a worker failed")).collect()
+    });
+    parts.sort_by_key(|p| p.0);
+    parts.into_iter().map(|p| p.1).collect()
 }
 
 #[cfg(test)]

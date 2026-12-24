@@ -1,4 +1,5 @@
 use super::*;
+use city_core::{Closure, Guide, Link, Mode, Ms, Network, Traffic};
 use city_people::{Activity, Citizen, Kind, Role, DAY_END, DAY_START};
 
 /// Stations 0, 1, 2 on line 7 and 1, 3 on line 8, 2 km apart; stops 4 and 5 of a bus beside 0 and 2;
@@ -241,4 +242,115 @@ fn bikes_are_never_made_or_lost() {
     assert_eq!(out.done + out.far_away + out.no_bike, 3_000);
     assert!(out.no_bike > 0 && out.waits > 0 && out.far_away > 0);
     assert_eq!(out, borrow(&stations, &rides));
+}
+
+fn street(from: usize, to: usize, metres: u64, per_hour: u64) -> Link {
+    Link { from, to, length_mm: metres * 1000, speed_mm_s: 10_000, per_hour, lanes: 1, cars: true, motorcycles: true }
+}
+
+/// Everybody drives from node 0 to node 3 between 8 and 9, or takes a metro that needs `metro` minutes.
+fn toy_morning(net: &Network, n: u64, metro: f32) -> (Vec<Tour>, Vec<Stage>, Plans) {
+    let car = Drive { way: Way::Car, extra: 0.0, park: 0 };
+    let at = |i: u64| 28_800_000 + i * 3_600_000 / n;
+    let stage = |i| Stage { from: 0, to: 3, at: at(i), to_be_there: false, drives: [Some(car), None] };
+    let guide = Guide::new(net, Mode::Car, 0, 2);
+    let way = city_core::Search::new(net).fastest(net, &guide, 0, 3, |l, _| net.links()[l].free_flow()).unwrap();
+    let options = leg([NO, NO, metro, NO, NO, way.0 as f32 / 60_000.0, NO, NO, NO]);
+    let tours = (0..n).map(|_| Tour { group: 0, legs: vec![options.clone()] }).collect();
+    let plans = Plans {
+        way: vec![Way::Car; n as usize],
+        roads: vec![way.1; n as usize],
+        start: (0..n).map(at).collect(),
+        expected: vec![[Some(way.0), None]; n as usize],
+    };
+    (tours, (0..n).map(stage).collect(), plans)
+}
+
+fn repeat(net: &Network, closures: &[Closure], day: &mut (Vec<Tour>, Vec<Stage>, Plans), how: &Learning) -> Vec<Round> {
+    let (car, motorcycle) = (Guide::new(net, Mode::Car, 0, 2), Guide::new(net, Mode::Motorcycle, 0, 2));
+    let place = Place { net, guides: [&car, &motorcycle], traffic: Traffic::default(), closures };
+    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, |_| {}).unwrap()
+}
+
+#[test]
+fn drivers_learn_to_share_two_roads() {
+    // 1,800 cars in an hour: the short road takes 600 of them, the long one 1,500 and 5 more minutes.
+    let net = Network::new(
+        4,
+        vec![street(0, 1, 100, 3_600), street(1, 2, 1_000, 600), street(1, 2, 4_000, 1_500), street(2, 3, 100, 3_600)],
+    )
+    .unwrap();
+    let mut day = toy_morning(&net, 1_800, NO);
+    let how = Learning { modes: false, ..Learning::default() };
+    let rounds = repeat(&net, &[], &mut day, &how);
+    println!("{:.1?}", rounds.iter().map(|r| (r.minutes, r.gap)).collect::<Vec<_>>());
+    let last = rounds.last().unwrap();
+    assert!(last.stable, "stable after {} rounds", rounds.len());
+    assert_eq!((last.drivers, last.arrived), (1_800, 1_800));
+    // At first all queue for the short road: up to two hours. In the end nobody waits much longer
+    // than the long road takes: 7 minutes.
+    assert!(rounds[0].minutes > 50.0 && last.minutes < 9.0, "{} {}", rounds[0].minutes, last.minutes);
+    let long = day.2.roads.iter().filter(|r| r.contains(&2)).count();
+    assert!((1_000..1_300).contains(&long), "{long} on the long road");
+    // The same again, whatever the threads do.
+    let mut twin = toy_morning(&net, 1_800, NO);
+    assert_eq!(repeat(&net, &[], &mut twin, &how), rounds);
+    assert_eq!(twin.2, day.2);
+}
+
+#[test]
+fn a_jam_makes_people_take_the_metro_until_both_are_as_good() {
+    let net =
+        Network::new(4, vec![street(0, 1, 1_000, 72_000), street(1, 2, 1_000, 6_000), street(2, 3, 1_000, 72_000)]).unwrap();
+    let mut day = toy_morning(&net, 18_000, 30.0);
+    let rounds = repeat(&net, &[], &mut day, &Learning { most: 60, ..Learning::default() });
+    let last = rounds.last().unwrap();
+    println!("{:.1?}", rounds.iter().map(|r| (r.minutes, r.shares[5], r.drift)).collect::<Vec<_>>());
+    assert!(last.stable && rounds[0].drift > 20.0);
+    // As many drive as the logit model expects from what everybody knows.
+    let want = day.0.iter().map(|t| {
+        let e = |k: usize| f64::exp(-0.04 * f64::from(t.legs[0].options[k].minutes));
+        100.0 * e(5) / (e(5) + e(2)) / 18_000.0
+    });
+    let (want, got) = (want.sum::<f64>(), last.shares[Way::Car as usize]);
+    assert!((got - want).abs() < 4.0 && (45.0..75.0).contains(&got), "{got} but {want}");
+}
+
+#[test]
+fn a_closure_hurts_more_on_the_first_day_than_once_everybody_knows() {
+    let net = Network::new(
+        4,
+        vec![
+            street(0, 1, 500, 3_600),
+            street(1, 2, 1_000, 1_200),
+            street(0, 2, 2_500, 1_200),
+            street(2, 3, 100, 3_600),
+            street(1, 2, 6_000, 1_200),
+        ],
+    )
+    .unwrap();
+    let mut day = toy_morning(&net, 900, NO);
+    let how = Learning { modes: false, ..Learning::default() };
+    let usual = repeat(&net, &[], &mut day, &how).last().unwrap().minutes;
+    let closed = [Closure { link: 1, from: 0, until: 100_000_000 }];
+    let rounds = repeat(&net, &closed, &mut day, &how);
+    let (surprise, known) = (rounds[0].minutes, rounds.last().unwrap().minutes);
+    assert!(usual < known && known + 1.0 < surprise, "usual {usual}, first day {surprise}, later {known}");
+    assert!(day.2.roads.iter().all(|r| !r.contains(&1)), "nobody plans to use it any more");
+}
+
+#[test]
+fn who_has_to_be_there_sets_out_earlier_when_it_takes_longer() {
+    let net = Network::new(4, vec![street(0, 1, 100, 3_600), street(1, 2, 1_000, 600), street(2, 3, 100, 3_600)]).unwrap();
+    let mut day = toy_morning(&net, 300, NO);
+    for s in &mut day.1 {
+        (s.at, s.to_be_there) = (32_400_000, true);
+    }
+    day.2.start.fill(32_400_000 - 120_000);
+    let how = Learning { modes: false, most: 40, ..Learning::default() };
+    let rounds = repeat(&net, &[], &mut day, &how);
+    // 300 cars need half an hour through the narrow road.
+    let first: Ms = *day.2.start.iter().min().unwrap();
+    assert!(rounds[0].minutes > 10.0 && rounds.last().unwrap().minutes < rounds[0].minutes);
+    assert!(first < 32_400_000 - 600_000, "{first}");
 }
