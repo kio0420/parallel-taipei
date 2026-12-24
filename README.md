@@ -2,7 +2,7 @@
 
 合成市民在臺北路網上過一天的模擬。規格見 [SPEC.md](SPEC.md)。
 
-目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。M3 進行中：T11 完成，汽車與機車可走的道路路網已清理；路上還沒有市民（T12、T13）。
+目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。M3 進行中：T11 完成，汽車與機車可走的道路路網已清理。T12 完成，雙北 74 萬位合成市民（每人代表 10 人）各有一天的行程；他們怎麼移動要等 T13。
 
 - [資料盤點](docs/DATA_INVENTORY.md)
 - [資料年月](docs/DATA_VINTAGE.md)
@@ -13,6 +13,7 @@
 - [捷運資料包](data/city/metro/README.md)
 - [公車資料包](data/city/bus/README.md)
 - [道路資料包](data/city/roads/README.md)：© OpenStreetMap contributors，ODbL
+- [人口資料包](data/city/population/README.md)
 - [決定](docs/DECISIONS.md)
 
 在本機看捷運的一天（需要 Rust、Python 3.12、Node 22.18 以上）：
@@ -30,6 +31,13 @@ npm run dev
 python3 pipeline/transit/bus_streets.py > /tmp/streets.json
 zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json \
   --close BL 07:30 09:30 --streets /tmp/streets.json --people /tmp/people.csv
+```
+
+產生合成市民，並和官方統計比較：
+
+```sh
+zcat data/city/population/zones.json.gz > /tmp/zones.json
+cargo run --release -p city-cli -- people /tmp/zones.json --out /tmp/people.csv   # 約 170 MB
 ```
 
 所有市民都是合成的；成品不使用任何 AI 或 LLM。

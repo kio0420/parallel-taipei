@@ -2,7 +2,8 @@
 //!
 //!     zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json
 //!
-//! `city-cli roads NETWORK.json TRIPS SEED` drives random trips on the road network instead.
+//! `city-cli roads NETWORK.json TRIPS SEED` drives random trips on the road network instead;
+//! `city-cli people ZONES.json` makes the synthetic people and their plans for the day.
 //!
 //! Options: --seed N, --sample N (one passenger stands for N people), --gate-s N, --change-s N,
 //! --capacity-percent N, --headway-percent N (0: shortest published, 100: longest), --close LINE_OR_STATION HH:MM HH:MM, --station-hours FILE, --legs FILE, --replay FILE (for the web page)
@@ -13,6 +14,7 @@
 //! --people FILE (one line per spoiled trip)
 
 mod network;
+mod people;
 mod replay;
 mod roads;
 mod streets;
@@ -345,7 +347,11 @@ fn run() -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let done = if args.first().is_some_and(|a| a == "roads") { roads::run(&args[1..]) } else { run() };
+    let done = match args.first().map(String::as_str) {
+        Some("roads") => roads::run(&args[1..]),
+        Some("people") => people::run(&args[1..]),
+        _ => run(),
+    };
     if let Err(e) = done {
         eprintln!("{e}");
         std::process::exit(1);

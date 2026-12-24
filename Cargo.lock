@@ -7,12 +7,17 @@ name = "city-cli"
 version = "0.1.0"
 dependencies = [
  "city-core",
+ "city-people",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "city-core"
+version = "0.1.0"
+
+[[package]]
+name = "city-people"
 version = "0.1.0"
 
 [[package]]

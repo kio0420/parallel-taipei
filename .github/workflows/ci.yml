@@ -49,3 +49,4 @@ jobs:
       - run: python3 pipeline/transit/bus_streets.py > "$RUNNER_TEMP/streets.json"
       - run: zcat data/city/metro/od_calibration.csv.gz | cargo run --locked --release -p city-cli -- metro data/city/metro/network.json --sample 200 --close BL 07:30 09:30 --streets "$RUNNER_TEMP/streets.json"
       - run: zcat data/city/roads/network.json.gz > "$RUNNER_TEMP/roads.json" && cargo run --locked --release -p city-cli -- roads "$RUNNER_TEMP/roads.json" 200 1
+      - run: zcat data/city/population/zones.json.gz > "$RUNNER_TEMP/zones.json" && cargo run --locked --release -p city-cli -- people "$RUNNER_TEMP/zones.json"

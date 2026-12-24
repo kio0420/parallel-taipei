@@ -1,9 +1,10 @@
-"""Consistency of the committed metro, bus and road packages. Run after rebuilding it; CI runs it too.
+"""Consistency of the committed metro, bus, road and population packages. Run after rebuilding it; CI runs it too.
 
     python3 pipeline/transit/check_package.py
 """
 import csv
 import gzip
+import hashlib
 import json
 import sys
 from collections import defaultdict
@@ -13,6 +14,7 @@ PACKAGE = Path(__file__).resolve().parents[2] / "data" / "city" / "metro"
 BUS = PACKAGE.parent / "bus" / "network.json.gz"
 BUS_TIMES = BUS.parent / "times.json.gz"
 ROADS = PACKAGE.parent / "roads" / "network.json.gz"
+POPULATION = PACKAGE.parent / "population" / "zones.json.gz"
 
 
 def network_problems(net: dict) -> list[str]:
@@ -137,6 +139,31 @@ def road_problems(net: dict) -> list[str]:
     return out
 
 
+def population_problems(town: dict, points: int, roads_sha256: str) -> list[str]:
+    out = []
+    if town["roads_sha256"] != roads_sha256:
+        out.append("made with another road network: run pipeline/population/population.py again")
+    zones, everywhere = town["zones"], len(town["zones"]) + len(town["outside"])
+    if len(town["distance_m"]) != everywhere or any(len(r) != everywhere for r in town["distance_m"]):
+        out.append("distances do not fit the zones")
+    for i, z in enumerate(zones):
+        bad = lambda what: out.append(f"{z['name']}: {what}")
+        if any(s + w > p for p, s, w in zip(z["people"], z["students"], z["workers"])):
+            bad("more students and workers than people")
+        if abs(sum(z["people"]) - town["night"][i]) > 2:
+            bad("people differ from the night-time total")
+        if len(z["work_to"]) != everywhere or any(len(t) != len(zones) for t in z["school_to"]):
+            bad("destinations do not fit the zones")
+        used = [p for v in z["villages"] for p in v[1]] + [p for k in ("work", "shop", "leisure", "errand") for p, _ in z[k]] + [p for s in z["schools"] for p, _ in s]
+        if any(not 0 <= p < points for p in used):
+            bad("no such road point")
+        if any(sum(o["school_to"][level][i] for o in zones if len(o["school_to"][level]) > i) and not z["schools"][level] for level in range(4)):
+            bad("pupils but no school")
+        if any(not v[1] for v in z["villages"]) or not all(z[k] for k in ("work", "shop", "leisure", "errand")):
+            bad("nowhere to live or to go")
+    return out
+
+
 def main() -> int:
     net = json.loads((PACKAGE / "network.json").read_text("utf-8"))
     problems = network_problems(net)
@@ -148,8 +175,11 @@ def main() -> int:
         problems.append("a day is used for both calibration and validation")
     bus, times = (json.loads(gzip.decompress(f.read_bytes())) for f in (BUS, BUS_TIMES))
     problems += [f"bus: {p}" for p in bus_problems(bus) + bus_time_problems(bus, times)]
-    problems += [f"roads: {p}" for p in road_problems(json.loads(gzip.decompress(ROADS.read_bytes())))]
-    print("\n".join(problems) or "metro, bus and road packages are consistent")
+    roads = json.loads(gzip.decompress(ROADS.read_bytes()))
+    problems += [f"roads: {p}" for p in road_problems(roads)]
+    town = json.loads(gzip.decompress(POPULATION.read_bytes()))
+    problems += [f"population: {p}" for p in population_problems(town, len(roads["points"]), hashlib.sha256(ROADS.read_bytes()).hexdigest())]
+    print("\n".join(problems) or "metro, bus, road and population packages are consistent")
     return 1 if problems else 0
 
 
