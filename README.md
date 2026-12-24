@@ -2,7 +2,7 @@
 
 合成市民在臺北路網上過一天的模擬。規格見 [SPEC.md](SPEC.md)。
 
-目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。
+目前進度：M0 完成；M1 完成（T05 至 T07）：捷運的一天可以在瀏覽器播放。M2 完成（T08 至 T10）：匯入雙北公車的路線、班次與實際行駛時間；捷運停駛時，旅客會改搭公車、步行、等候或放棄，每個人都能追蹤。M3 進行中：T11 完成，汽車與機車可走的道路路網已清理；路上還沒有市民（T12、T13）。
 
 - [資料盤點](docs/DATA_INVENTORY.md)
 - [資料年月](docs/DATA_VINTAGE.md)
@@ -12,6 +12,7 @@
 - [檢驗](docs/VALIDATION.md)
 - [捷運資料包](data/city/metro/README.md)
 - [公車資料包](data/city/bus/README.md)
+- [道路資料包](data/city/roads/README.md)：© OpenStreetMap contributors，ODbL
 - [決定](docs/DECISIONS.md)
 
 在本機看捷運的一天（需要 Rust、Python 3.12、Node 22.18 以上）：

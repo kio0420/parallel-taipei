@@ -2,6 +2,8 @@
 //!
 //!     zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json
 //!
+//! `city-cli roads NETWORK.json TRIPS SEED` drives random trips on the road network instead.
+//!
 //! Options: --seed N, --sample N (one passenger stands for N people), --gate-s N, --change-s N,
 //! --capacity-percent N, --headway-percent N (0: shortest published, 100: longest), --close LINE_OR_STATION HH:MM HH:MM, --station-hours FILE, --legs FILE, --replay FILE (for the web page)
 //!
@@ -12,6 +14,7 @@
 
 mod network;
 mod replay;
+mod roads;
 mod streets;
 
 use std::io::{BufRead, Write};
@@ -341,7 +344,9 @@ fn run() -> Result<(), String> {
 }
 
 fn main() {
-    if let Err(e) = run() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let done = if args.first().is_some_and(|a| a == "roads") { roads::run(&args[1..]) } else { run() };
+    if let Err(e) = done {
         eprintln!("{e}");
         std::process::exit(1);
     }
