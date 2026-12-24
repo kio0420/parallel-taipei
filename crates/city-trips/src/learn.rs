@@ -128,7 +128,8 @@ fn driven(way: Way) -> Option<usize> {
 }
 
 /// Repeats the day until it is stable or `most` rounds are over. `tours` get the times people
-/// expect at the end. `told` hears of every round. The last round reports on the plans returned.
+/// expect at the end. `told` hears of every round. The last round reports on the plans returned,
+/// together with what people then know about the roads.
 #[allow(clippy::too_many_arguments)]
 pub fn learn(
     place: &Place,
@@ -139,7 +140,7 @@ pub fn learn(
     plans: &mut Plans,
     how: &Learning,
     mut told: impl FnMut(&Round),
-) -> Result<Vec<Round>, String> {
+) -> Result<(Vec<Round>, Profile), String> {
     let mut first = Vec::with_capacity(tours.len());
     let mut legs = 0;
     for t in tours.iter() {
@@ -214,7 +215,7 @@ pub fn learn(
         last.stable = done;
         told(last);
         if done || rounds.len() >= how.most {
-            return Ok(rounds);
+            return Ok((rounds, profile));
         }
         known = Some(profile);
         for (i, t) in again.into_iter().zip(new) {

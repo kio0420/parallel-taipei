@@ -102,7 +102,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let clock = std::time::Instant::now();
     let step = |what: &str| eprintln!("{:>6.1} s  {what}", clock.elapsed().as_secs_f64());
     let network = roads::read(roads_path)?;
-    let net = Network::new(network.points.len(), roads::links(&network)?)?;
+    let net = Network::new(network.points.len(), roads::links(&network, roads::Wear::default())?)?;
     let text = std::fs::read_to_string(trips_path).map_err(|e| format!("{trips_path}: {e}"))?;
     let mut drivers = Vec::new();
     for (n, line) in text.lines().enumerate().skip(1) {

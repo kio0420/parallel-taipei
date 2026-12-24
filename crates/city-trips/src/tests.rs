@@ -269,7 +269,7 @@ fn toy_morning(net: &Network, n: u64, metro: f32) -> (Vec<Tour>, Vec<Stage>, Pla
 fn repeat(net: &Network, closures: &[Closure], day: &mut (Vec<Tour>, Vec<Stage>, Plans), how: &Learning) -> Vec<Round> {
     let (car, motorcycle) = (Guide::new(net, Mode::Car, 0, 2), Guide::new(net, Mode::Motorcycle, 0, 2));
     let place = Place { net, guides: [&car, &motorcycle], traffic: Traffic::default(), closures };
-    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, |_| {}).unwrap()
+    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, |_| {}).unwrap().0
 }
 
 #[test]
