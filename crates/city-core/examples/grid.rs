@@ -43,7 +43,7 @@ fn main() {
     }
     let net = Network::new(side * side, links).unwrap();
     let start = Instant::now();
-    let out = simulate(&net, &trips, &[]).unwrap();
+    let out = simulate(&net, &trips, &[], Traffic::default()).unwrap();
     let last = out.records.last().unwrap().time as f64 / 3.6e6;
     println!(
         "{} trips, {} records, {:.1} s, last arrival {last:.1} h, circles freed {}",

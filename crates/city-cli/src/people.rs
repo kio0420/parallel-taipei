@@ -32,13 +32,12 @@ struct OutsideRow {
 }
 
 #[derive(Deserialize)]
-struct File {
+pub struct File {
     zones: Vec<ZoneRow>,
     outside: Vec<OutsideRow>,
-    distance_m: Vec<Vec<u64>>,
     arrive_work: Vec<u64>,
     leave_work: Vec<u64>,
-    at_work_percent: u64,
+    pub at_work_percent: u64,
     night: Vec<u64>,
     /// Two official files disagree; both are kept.
     day: [Vec<u64>; 2],
@@ -75,31 +74,13 @@ fn write(path: &str, people: &[Citizen], names: &[String]) -> std::io::Result<()
     f.flush()
 }
 
-pub fn run(args: &[String]) -> Result<(), String> {
-    let path = args.first().ok_or("usage: city-cli people ZONES.json [--seed N] [--sample N] [--out FILE]")?;
+/// The rest of the file, the names of zones and outside places, and the town itself.
+pub fn read(path: &str) -> Result<(File, Vec<String>, Town), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
-    let file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
-    let mut g = Guesses { at_work_percent: file.at_work_percent, ..Guesses::default() };
-    let (mut seed, mut out) = (1, None);
-    for pair in args[1..].chunks(2) {
-        let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
-        let number = || value.parse::<u64>().map_err(|_| format!("{name}: {value} is not a whole number"));
-        match name.as_str() {
-            "--seed" => seed = number()?,
-            "--sample" => g.sample = number()?,
-            "--shop" => g.shop = number()?,
-            "--errand" => g.errand = number()?,
-            "--leisure" => g.leisure = number()?,
-            "--idle-weight" => g.idle_weight = number()?,
-            "--halving-m" => g.halving_m = number()?,
-            "--out" => out = Some(value.clone()),
-            _ => return Err(format!("unknown option {name}")),
-        }
-    }
+    let mut file: File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let names: Vec<String> =
         file.zones.iter().map(|z| z.name.clone()).chain(file.outside.iter().map(|o| o.name.clone())).collect();
-    let zones: Vec<Zone> = file
-        .zones
+    let zones: Vec<Zone> = std::mem::take(&mut file.zones)
         .into_iter()
         .map(|z| Zone {
             people: z.people,
@@ -116,9 +97,43 @@ pub fn run(args: &[String]) -> Result<(), String> {
             errand: z.errand,
         })
         .collect();
-    let outside =
-        file.outside.into_iter().map(|o| Outside { commuters: o.commuters, work_to: o.work_to, points: o.points }).collect();
-    let town = Town { zones, outside, distance_m: file.distance_m, arrive_work: file.arrive_work, leave_work: file.leave_work };
+    let outside = std::mem::take(&mut file.outside)
+        .into_iter()
+        .map(|o| Outside { commuters: o.commuters, work_to: o.work_to, points: o.points })
+        .collect();
+    let town = Town {
+        zones,
+        outside,
+        arrive_work: std::mem::take(&mut file.arrive_work),
+        leave_work: std::mem::take(&mut file.leave_work),
+        spots: Vec::new(),
+    };
+    Ok((file, names, town))
+}
+
+pub fn run(args: &[String]) -> Result<(), String> {
+    let [path, roads, options @ ..] = args else {
+        return Err("usage: city-cli people ZONES.json ROADS.json [--seed N] [--sample N] [--out FILE]".into());
+    };
+    let (file, names, mut town) = read(path)?;
+    town.spots = crate::roads::read(roads)?.points.iter().map(|p| crate::day::spot(p.0, p.1)).collect();
+    let mut g = Guesses { at_work_percent: file.at_work_percent, ..Guesses::default() };
+    let (mut seed, mut out) = (1, None);
+    for pair in options.chunks(2) {
+        let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
+        let number = || value.parse::<u64>().map_err(|_| format!("{name}: {value} is not a whole number"));
+        match name.as_str() {
+            "--seed" => seed = number()?,
+            "--sample" => g.sample = number()?,
+            "--shop" => g.shop = number()?,
+            "--errand" => g.errand = number()?,
+            "--leisure" => g.leisure = number()?,
+            "--idle-weight" => g.idle_weight = number()?,
+            "--halving-m" => g.halving_m = number()?,
+            "--out" => out = Some(value.clone()),
+            _ => return Err(format!("unknown option {name}")),
+        }
+    }
     let people = populate(&town, &g, seed)?;
 
     let zones = town.zones.len();

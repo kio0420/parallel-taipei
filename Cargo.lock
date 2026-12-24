@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "city-core",
  "city-people",
+ "city-trips",
  "serde",
  "serde_json",
 ]
@@ -19,6 +20,13 @@ version = "0.1.0"
 [[package]]
 name = "city-people"
 version = "0.1.0"
+
+[[package]]
+name = "city-trips"
+version = "0.1.0"
+dependencies = [
+ "city-people",
+]
 
 [[package]]
 name = "itoa"

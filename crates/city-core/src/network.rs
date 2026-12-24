@@ -41,14 +41,24 @@ impl Link {
         (self.length_mm * 1000).div_ceil(self.speed_mm_s)
     }
 
-    /// Shortest time between two vehicles leaving.
+    /// Shortest time between two cars leaving.
     pub fn headway(&self) -> Ms {
-        3_600_000_u64.div_ceil(self.per_hour)
+        self.headway_of(100)
     }
 
-    /// Most vehicles that fit.
+    /// Time the exit is busy with a vehicle, or several, that need this many percent of a car's share.
+    pub fn headway_of(&self, percent: u64) -> Ms {
+        (3_600_000 * percent).div_ceil(100 * self.per_hour)
+    }
+
+    /// Road length of all lanes together.
+    pub fn room_mm(&self) -> u64 {
+        self.length_mm * self.lanes
+    }
+
+    /// Most cars that fit.
     pub fn storage(&self) -> usize {
-        (self.length_mm * self.lanes).div_ceil(CAR_SPACE_MM) as usize
+        self.room_mm().div_ceil(CAR_SPACE_MM) as usize
     }
 }
 
@@ -56,11 +66,13 @@ impl Link {
 pub struct Network {
     links: Vec<Link>,
     leaving: Vec<Vec<LinkId>>,
+    arriving: Vec<Vec<LinkId>>,
 }
 
 impl Network {
     pub fn new(nodes: usize, links: Vec<Link>) -> Result<Self, String> {
         let mut leaving = vec![Vec::new(); nodes];
+        let mut arriving = leaving.clone();
         for (id, l) in links.iter().enumerate() {
             if l.from >= nodes || l.to >= nodes {
                 return Err(format!("link {id} uses a node that does not exist"));
@@ -69,12 +81,25 @@ impl Network {
                 return Err(format!("link {id} has a zero length, speed, capacity or lane count"));
             }
             leaving[l.from].push(id);
+            arriving[l.to].push(id);
         }
-        Ok(Self { links, leaving })
+        Ok(Self { links, leaving, arriving })
     }
 
     pub fn links(&self) -> &[Link] {
         &self.links
+    }
+
+    pub fn nodes(&self) -> usize {
+        self.leaving.len()
+    }
+
+    pub fn out_of(&self, node: NodeId) -> &[LinkId] {
+        &self.leaving[node]
+    }
+
+    pub fn into(&self, node: NodeId) -> &[LinkId] {
+        &self.arriving[node]
     }
 
     /// Fastest way at free-flow speed from the end of `after` to the end of `dest`, without

@@ -26,7 +26,8 @@ fn town() -> Town {
     Town {
         zones: vec![zone(0, 40_000), zone(1, 60_000), zone(2, 20_000)],
         outside: vec![Outside { commuters: 3_000, work_to: vec![2, 1, 0, 0], points: vec![900, 901] }],
-        distance_m: (0..4u64).map(|a| (0..4u64).map(|b| 1_000 + 5_000 * a.abs_diff(b)).collect()).collect(),
+        // Points 0 to 99 lie in the first district, and so on.
+        spots: (0..1000).map(|p| (p / 100 * 5_000 + p % 100, 0)).collect(),
         arrive_work,
         leave_work,
     }

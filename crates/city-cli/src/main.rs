@@ -13,6 +13,8 @@
 //! --patience-min N, --told-after-min N (people learn of a closed line this much later),
 //! --people FILE (one line per spoiled trip)
 
+mod day;
+mod drive;
 mod network;
 mod people;
 mod replay;
@@ -350,6 +352,8 @@ fn main() {
     let done = match args.first().map(String::as_str) {
         Some("roads") => roads::run(&args[1..]),
         Some("people") => people::run(&args[1..]),
+        Some("day") => day::run(&args[1..]),
+        Some("drive") => drive::run(&args[1..]),
         _ => run(),
     };
     if let Err(e) = done {
