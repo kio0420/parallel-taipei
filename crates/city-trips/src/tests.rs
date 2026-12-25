@@ -275,7 +275,45 @@ fn repeat(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning) ->
 fn repeat_with(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning, traffic: Traffic) -> Vec<Round> {
     let (car, motorcycle) = (Guide::new(net, Mode::Car, 0, 2), Guide::new(net, Mode::Motorcycle, 0, 2));
     let place = Place { net, guides: [&car, &motorcycle], traffic, closures };
-    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, |_| {}).unwrap().0
+    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, None, |_| {}).unwrap().0
+}
+
+#[test]
+fn a_closure_at_night_does_not_make_people_forget_the_roads() {
+    let net = Network::new(
+        4,
+        vec![street(0, 1, 100, 3_600), street(1, 2, 1_000, 600), street(1, 2, 4_000, 1_500), street(2, 3, 100, 3_600)],
+    )
+    .unwrap();
+    let guides = [Mode::Car, Mode::Motorcycle].map(|m| Guide::new(&net, m, 0, 2));
+    let how = Learning { modes: false, ..Learning::default() };
+    let mut day = toy_morning(&net, 1_800, NO);
+    let go = |closures: &[Closure], how: &Learning, past: Option<&Past>, day: &mut Day| {
+        let place = Place { net: &net, guides: [&guides[0], &guides[1]], traffic: Traffic::default(), closures };
+        learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, past, |_| {}).unwrap()
+    };
+    let (usual, past) = go(&[], &how, None, &mut day);
+    assert_eq!(past.days, usual.len());
+    let mut twin = (day.0.clone(), toy_morning(&net, 1_800, NO).1, day.2.clone());
+    let mut third = (day.0.clone(), toy_morning(&net, 1_800, NO).1, day.2.clone());
+    // One minute, long after the last car.
+    let night = [Closure { link: 1, from: 72_000_000, until: 72_060_000 }];
+    let closed = go(&night, &how, Some(&past), &mut day).0;
+    let as_long = Learning { least: closed.len(), most: closed.len(), ..how };
+    let same = go(&[], &as_long, Some(&past), &mut twin).0;
+    let minutes = |r: &[Round]| r.iter().map(|r| r.minutes).collect::<Vec<_>>();
+    println!("{:.2?}\n{:.2?}\n{:.2?}", minutes(&usual), minutes(&closed), minutes(&same));
+    assert_eq!(minutes(&closed), minutes(&same), "the same people choose again on the same days");
+    // One quiet day does not wipe out what the days before were like.
+    let one = Learning { least: 1, most: 1, ..how };
+    let first = go(&[], &one, None, &mut toy_morning(&net, 1_800, NO)).1;
+    let jam = first.profile.time(Mode::Car, 1, 30_600_000);
+    let after = go(&[], &one, Some(&first), &mut toy_morning(&net, 1, NO)).1.profile.time(Mode::Car, 1, 30_600_000);
+    assert!(jam > 600_000 && after > jam / 2 && after < jam, "{jam} {after}");
+    // Others choose again than on the first days, and `least` keeps on when all is stable.
+    let longer = go(&[], &Learning { least: closed.len() + 3, ..how }, Some(&past), &mut third).0;
+    assert!(longer.len() >= closed.len() + 3 && longer[closed.len() - 1].stable, "{}", longer.len());
+    assert_ne!(longer[0].chose, usual[0].chose);
 }
 
 #[test]

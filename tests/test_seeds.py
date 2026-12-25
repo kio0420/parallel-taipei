@@ -12,7 +12,8 @@ def day(minutes, stable=True):
 
 
 RUN = {
-    "each_stands_for": 100, "rounds": [day(50.0), day(20.0)], "rounds_with_closure": [day(30.0), day(35.0), day(22.0)],
+    "each_stands_for": 100, "rounds": [day(50.0), day(20.0)], "rounds_with_closure": [day(m) for m in (30.0, 35.0, 24.0, 22.0, 23.0, 23.0)],
+    "same_rounds_without_closure": [day(m) for m in (20.0, 20.0, 19.0, 19.0, 18.0, 18.0)],
     "commute_minutes_new_taipei": {"survey": [50, 50, 0], "model": [30, 50, 20]},
     "bikes": {"from_taipei": 20_000, "no_bike": 100, "rides": 300}, "metro": {"trips": 1_000_000},
 }
@@ -26,7 +27,11 @@ class Seeds(unittest.TestCase):
         self.assertEqual({k: got[k] for k in want}, want)
 
     def test_the_first_day_is_kept_apart(self):
-        self.assertEqual(seeds.closure(RUN), {"usual": 20.0, "first_day": 30.0, "settled": 22.0})
+        self.assertEqual(seeds.closure(RUN), {"usual": 20.0, "first_day": 30.0, "settled": 23.0, "without": 18.5})
+
+    def test_a_closure_needs_as_many_days_without_it(self):
+        with self.assertRaises(SystemExit):
+            seeds.closure(RUN | {"same_rounds_without_closure": [day(20.0)]})
 
     def test_single_legs_vary_more_than_their_sum(self):
         self.assertEqual(seeds.leg_spread([[10] + [20] * 9, [30] + [20] * 9]), [0.0, 100.0])

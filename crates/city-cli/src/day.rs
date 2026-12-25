@@ -7,7 +7,7 @@ use std::io::Write;
 use city_core::{Closure, Guide, Mode, Ms, Network, Profile, Search};
 use city_people::{populate, Citizen, Guesses, Kind, Role};
 use city_trips::{
-    borrow, choose, equip, learn, metres, shared, tune, Belongings, BikeRide, Drive, Grid, Learning, Leg, Option_, Owned,
+    borrow, choose, equip, learn, metres, shared, tune, Belongings, BikeRide, Drive, Grid, Learning, Leg, Option_, Owned, Past,
     Pattern, Place, Plans, Random, Reach, Round, Rules, Spot, Stage, Station, Taste, Tour, Transit, Way, NONE, WAYS,
 };
 use serde::Deserialize;
@@ -639,7 +639,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     step("everybody has chosen");
 
     let mut leaves: Vec<Option<u32>> = vec![None; journeys.len()];
-    let (mut rounds, mut after) = (Vec::new(), Vec::new());
+    let (mut rounds, mut after, mut without) = (Vec::new(), Vec::new(), Vec::new());
     if let Some(how) = &learning {
         let start = |j: usize, c: &Costs| {
             let x = &journeys[j];
@@ -677,18 +677,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
             })
             .collect();
         step("first roads");
-        let mut repeat = |plans: &mut Plans, closures: &[Closure]| {
+        let repeat = |choices: &mut [Tour], plans: &mut Plans, closures: &[Closure], how: &Learning, past: Option<&Past>| {
             let place = Place { net: &drive, guides: [&city.guides[0], &city.guides[1]], traffic, closures };
-            learn(&place, &mut choices, &stages, &weights, &prices.taste, plans, how, |r| step(&in_words(r)))
+            learn(&place, choices, &stages, &weights, &prices.taste, plans, how, past, |r| step(&in_words(r)))
         };
-        let known;
-        (rounds, known) = repeat(&mut plans, &[])?;
+        let past;
+        (rounds, past) = repeat(&mut choices, &mut plans, &[], how, None)?;
         if let Some(path) = &times_path {
-            write_times(path, &known, drive.links().len())?;
+            write_times(path, &past.profile, drive.links().len())?;
         }
         if !closures.is_empty() {
             step("the roads close, and nobody was told");
-            after = repeat(&mut plans, &closures)?.0;
+            let (mut same_choices, mut same_plans) = (choices.clone(), plans.clone());
+            after = repeat(&mut choices, &mut plans, &closures, how, Some(&past))?.0;
+            step("as many more days with nothing closed, to compare");
+            let as_long = Learning { least: after.len(), most: after.len(), ..*how };
+            without = repeat(&mut same_choices, &mut same_plans, &[], &as_long, Some(&past))?.0;
         }
         way = plans.way;
         for (c, leg) in cost.iter_mut().zip(choices.iter().flat_map(|t| &t.legs)) {
@@ -767,6 +771,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "rounds": rounds.iter().map(round_report).collect::<Vec<_>>(),
         // The first of these is the day of the surprise, the last one what people have settled on.
         "rounds_with_closure": after.iter().map(round_report).collect::<Vec<_>>(),
+        "same_rounds_without_closure": without.iter().map(round_report).collect::<Vec<_>>(),
         "shares_fitted_to_surveys": cities.iter().enumerate().map(|(k, c)| {
             let sum: f64 = wanted[k].iter().sum();
             let row = |v: &dyn Fn(usize) -> f64| ["walk", "bike", "metro", "bus", "motorcycle", "car"].iter().enumerate()

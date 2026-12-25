@@ -32,7 +32,9 @@ MEASURES = {
     "noon_kmh": ("公車路徑車速，中午", 1),
     "pm_kmh": ("公車路徑車速，傍晚", 1),
 }
-CLOSURE = {"usual": "平常", "first_day": "第一天", "settled": "適應後"}
+CLOSURE = {"usual": "平常", "first_day": "第一天", "settled": "適應後", "without": "沒有封閉，多過同樣天數"}
+# Rounds averaged at the end, as many as `learn` compares.
+LAST = 4
 
 
 def measures(run: dict) -> dict:
@@ -56,8 +58,12 @@ def measures(run: dict) -> dict:
 
 
 def closure(run: dict) -> dict:
-    usual, days = run["rounds"][-1], run["rounds_with_closure"]
-    return {"usual": usual["minutes"], "first_day": days[0]["minutes"], "settled": days[-1]["minutes"]}
+    """More days alone change the minutes too, so a closure is compared with as many days without it."""
+    days, same = ([r["minutes"] for r in run[k]] for k in ("rounds_with_closure", "same_rounds_without_closure"))
+    if len(days) != len(same):
+        sys.exit("not as many days without the closure")
+    end = lambda minutes: round(sum(minutes[-LAST:]) / len(minutes[-LAST:]), 2)
+    return {"usual": run["rounds"][-1]["minutes"], "first_day": days[0], "settled": end(days), "without": end(same)}
 
 
 def spread(values: list) -> tuple:
@@ -120,8 +126,8 @@ def show(file: str) -> None:
     print("\n單一路段早上時間，換種子的全距（中位、90 百分位，%）：", data["single_leg_am_range_percent"])
     if closed:
         for r in closed:
-            r |= {"more_first": r["first_day"] - r["usual"], "more_settled": r["settled"] - r["usual"]}
-        extra = {"more_first": ("第一天多", 1), "more_settled": ("適應後多", 1)}
+            r |= {"more_first": r["first_day"] - r["usual"], "more_settled": r["settled"] - r["without"]}
+        extra = {"more_first": ("第一天多", 1), "more_settled": ("適應後多（對照同樣天數）", 1)}
         print("\n" + table(closed, {k: (n, 1) for k, n in CLOSURE.items()} | extra))
     if not all(r["stable"] for r in data["runs"]):
         print("\n沒有穩定的：", [(r["each_stands_for"], r["seed"], r["closed"]) for r in data["runs"] if not r["stable"]])

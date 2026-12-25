@@ -65,6 +65,7 @@ impl Watch {
 const CLOSED: u32 = u32::MAX;
 
 /// What each link takes, by time of day, for cars and for motorcycles.
+#[derive(Clone)]
 pub struct Profile {
     times: [Vec<u32>; 2],
 }
