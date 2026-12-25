@@ -15,5 +15,6 @@
   {"each_stands_for": 100, "seed": 2, "closed": true, "rounds": 26, "stable": true, "usual": 23.3, "first_day": 30.9, "settled": 24.9, "without": 24.18},
   {"each_stands_for": 100, "seed": 3, "closed": true, "rounds": 25, "stable": true, "usual": 23.4, "first_day": 30.7, "settled": 25.42, "without": 24.2},
   {"each_stands_for": 100, "seed": 4, "closed": true, "rounds": 26, "stable": true, "usual": 23.3, "first_day": 30.9, "settled": 25.65, "without": 24.38},
-  {"each_stands_for": 100, "seed": 5, "closed": true, "rounds": 23, "stable": true, "usual": 23.6, "first_day": 30.7, "settled": 25.6, "without": 24.53}
+  {"each_stands_for": 100, "seed": 5, "closed": true, "rounds": 23, "stable": true, "usual": 23.6, "first_day": 30.7, "settled": 25.6, "without": 24.53},
+  {"each_stands_for": 10, "seed": 1, "closed": true, "rounds": 25, "stable": true, "usual": 19.6, "first_day": 26.5, "settled": 19.85, "without": 19.12}
 ]}
