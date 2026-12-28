@@ -1,6 +1,6 @@
 import { linesAt, minuteIndex, open, trainAt, trainsAt, whereabouts, type Day, type DayFile, type Story } from "./day.ts";
 import { CityMap, COLOURS, type Spot } from "./map.ts";
-import { clock, heading, minutes, number, station, tell } from "./words.ts";
+import { aboutOther, aboutTarget, clock, heading, minutes, number, station, tally, tell, type Other, type Target } from "./words.ts";
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
@@ -18,6 +18,21 @@ function mood(t: number, trains: number): string {
   if (h < 16.5) return "白天";
   if (h < 19.5) return "下班尖峰";
   return h < 24 ? "晚上" : "末班車";
+}
+
+/** The aims that were missed are shown even if the day itself cannot be loaded. */
+function confess(found: { targets: Target[]; others: Other[] }): void {
+  const list = (id: string, entries: [string, string][]) =>
+    $(id).replaceChildren(
+      ...entries.map(([title, text]) => {
+        const li = document.createElement("li");
+        li.append(Object.assign(document.createElement("b"), { textContent: title }), document.createElement("br"), text);
+        return li;
+      }),
+    );
+  $("misses-title").textContent = tally(found.targets);
+  list("targets", found.targets.map(aboutTarget));
+  list("others", found.others.map(aboutOther));
 }
 
 function start(day: Day, rings: Spot[][], checked: { weighted_error: number; stations: number }): void {
@@ -245,6 +260,9 @@ function start(day: Day, rings: Spot[][], checked: { weighted_error: number; sta
   });
 }
 
+load<{ targets: Target[]; others: Other[] }>("targets")
+  .then(confess)
+  .catch((e) => ($("targets").textContent = `清單載入失敗：${e.message}`));
 Promise.all([load<DayFile>("day"), load<{ rings: Spot[][] }>("basemap"), load<{ weighted_error: number; stations: number }>("validation")])
   .then(([file, base, checked]) => start(open(file), base.rings, checked))
   .catch((e) => ($("mood").textContent = `資料載入失敗：${e.message}`));

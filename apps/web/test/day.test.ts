@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { linesAt, open, trainAt, trainsAt, whereabouts, type DayFile } from "../src/day.ts";
-import { clock, tell } from "../src/words.ts";
+import { aboutTarget, clock, tally, tell } from "../src/words.ts";
 
 const day = open({
   format: 1,
@@ -44,4 +44,12 @@ test("the story is told once per event, with clock times past midnight", () => {
   const told = tell(day, day.passengers[0]).map((s) => s.text);
   assert.deepEqual(told, ["從一進站", "在一月台候車", "甲線往三滿載，等下一班", "搭上甲線往三", "在三下車", "在三月台候車", "從三出站"]);
   assert.equal(clock(24 * 3600 + 5 * 60), "00:05");
+});
+
+test("missed aims are counted and told in words", () => {
+  const target = (label: string, result: string) => ({ metric: "甲", aim: "誤差 5% 以下", what: "乙", result, label, why: "丙。" });
+  const all = [target("未達標", "9%"), target("未驗證", "沒有資料"), target("未驗證", "1%"), target("已檢驗", "4%")];
+  assert.equal(tally(all), "哪些目標沒有達到？（1 項未達標，2 項無法驗證）");
+  assert.deepEqual(aboutTarget(all[0]), ["未達標：甲", "乙。結果 9%，目標是誤差 5% 以下。丙。"]);
+  assert.equal(aboutTarget(all[1])[1], "乙。結果沒有資料，目標是誤差 5% 以下。丙。");
 });

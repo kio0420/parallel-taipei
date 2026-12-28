@@ -440,13 +440,13 @@ fn write_times(path: &str, known: &Profile, links: usize) -> Result<(), String> 
 pub fn run(args: &[String]) -> Result<(), String> {
     let [zones_path, roads_path, modes_path, options @ ..] = args else {
         return Err(
-            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--signal SECONDS] [--capacity PERCENT] [--road-times FILE] [--trips FILE] [--metro-od FILE]"
+            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--signal SECONDS] [--capacity PERCENT] [--road-times FILE] [--trips FILE] [--metro-od FILE] [--metro-hours FILE]"
                 .into(),
         );
     };
     let (file, _, mut town) = people::read(zones_path)?;
     let mut g = Guesses { at_work_percent: file.at_work_percent, ..Guesses::default() };
-    let (mut seed, mut trips_path, mut od_path, mut prices) = (1, None, None, Prices::default());
+    let (mut seed, mut trips_path, mut od_path, mut hours_path, mut prices) = (1, None, None, None, Prices::default());
     let mut rules = Rules::default();
     let mut learning: Option<Learning> = None;
     let mut close = None;
@@ -466,6 +466,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--road-times" => times_path = Some(value.clone()),
             "--trips" => trips_path = Some(value.clone()),
             "--metro-od" => od_path = Some(value.clone()),
+            "--metro-hours" => hours_path = Some(value.clone()),
             "--value-of-time" => prices.value_of_time = number()? as u32,
             "--scale" => prices.taste.scale = number()?,
             "--passenger" => prices.taste.passenger = number()?,
@@ -788,6 +789,24 @@ pub fn run(args: &[String]) -> Result<(), String> {
         "metro": metro(&modes, &cost, &way, g.sample, od_path.as_deref())?,
     });
     step("bikes");
+    if let Some(path) = hours_path {
+        let mut left = std::collections::BTreeMap::new();
+        for (j, x) in journeys.iter().enumerate() {
+            let Some((_, station)) = by_metro(&cost[j], way[j]) else { continue };
+            let there = start_s(j) + cost[j].seconds[way[j] as usize];
+            let walk = city.on_foot(metres(city.transit.spots[station as usize], city.points[x.to]));
+            *left.entry((station, exit_hour(there, walk))).or_insert(0) += g.sample;
+        }
+        let write = || -> std::io::Result<()> {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
+            writeln!(f, "station,hour,left")?;
+            for ((s, hour), n) in &left {
+                writeln!(f, "{},{hour},{n}", modes.transit.metro_stations[*s as usize])?;
+            }
+            f.flush()
+        };
+        write().map_err(|e| format!("{path}: {e}"))?;
+    }
     if let Some(path) = trips_path {
         let write = || -> std::io::Result<()> {
             let mut f = std::io::BufWriter::new(std::fs::File::create(&path)?);
@@ -868,15 +887,27 @@ fn bikes(
     })
 }
 
+/// First and last metro station of a journey.
+fn by_metro(c: &Costs, w: Way) -> Option<(u16, u16)> {
+    match w {
+        Way::Transit => c.metro[0],
+        Way::BikeAndMetro => c.metro[1],
+        _ => None,
+    }
+}
+
+/// Nobody walks longer than this from the last station; who is farther away takes a bus (A64).
+const LONGEST_FROM_STATION_S: u32 = 1_200;
+
+/// The hour somebody leaves the last station, from when they are there and how long they walk (A64).
+fn exit_hour(there_s: u32, walk_s: u32) -> u32 {
+    there_s.saturating_sub(walk_s.min(LONGEST_FROM_STATION_S)) / 3600
+}
+
 fn metro(modes: &Modes, cost: &[Costs], way: &[Way], sample: u64, path: Option<&str>) -> Result<Value, String> {
     let mut pairs = std::collections::BTreeMap::new();
     for (c, w) in cost.iter().zip(way) {
-        let trip = match w {
-            Way::Transit => c.metro[0],
-            Way::BikeAndMetro => c.metro[1],
-            _ => None,
-        };
-        if let Some(pair) = trip {
+        if let Some(pair) = by_metro(c, *w) {
             *pairs.entry(pair).or_insert(0) += sample;
         }
     }
@@ -893,4 +924,20 @@ fn metro(modes: &Modes, cost: &[Costs], way: &[Way], sample: u64, path: Option<&
         write().map_err(|e| format!("{path}: {e}"))?;
     }
     Ok(json!({"trips": pairs.values().sum::<u64>()}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_hour;
+
+    #[test]
+    fn the_gate_is_left_before_the_walk() {
+        assert_eq!(exit_hour(9 * 3600 + 300, 299), 9);
+        assert_eq!(exit_hour(9 * 3600 + 300, 301), 8);
+        // Who is two hours on foot from the station took a bus.
+        assert_eq!(exit_hour(9 * 3600 + 1_200, 7_200), 9);
+        assert_eq!(exit_hour(9 * 3600 + 1_199, 7_200), 8);
+        assert_eq!(exit_hour(25 * 3600, 0), 25, "after midnight");
+        assert_eq!(exit_hour(60, 300), 0);
+    }
 }
