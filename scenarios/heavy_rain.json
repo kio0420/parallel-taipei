@@ -1,0 +1,23 @@
+{
+ "id": "heavy_rain",
+ "name": "下大雨",
+ "group": "天氣",
+ "trust": "僅看方向",
+ "base": "weekday_v1",
+ "event": {
+  "type": "rain",
+  "outside_feels_percent": 150,
+  "wet_minutes": 10,
+  "road_speed_percent": 85,
+  "road_capacity_percent": 90
+ },
+ "responses": [
+  "first_day"
+ ],
+ "notes": [
+  "大家早上看到下雨，重新選擇交通方式，路線仍照平常的經驗。只有一天，沒有適應的時間。",
+  "走路與騎車的一分鐘算一分半，騎車另外多算 10 分鐘。這兩個數字沒有臺北資料，是假設。",
+  "車速降為 85%、道路容量降為 90%，取自美國的研究範圍，不是臺北量測。",
+  "沒有人因為下雨取消出門；公車的行駛時間也沒有變慢。"
+ ]
+}

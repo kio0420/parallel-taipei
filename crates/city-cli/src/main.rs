@@ -19,6 +19,7 @@ mod network;
 mod people;
 mod replay;
 mod roads;
+mod scenario;
 mod streets;
 
 use std::io::{BufRead, Write};

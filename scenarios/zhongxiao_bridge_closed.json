@@ -1,0 +1,22 @@
+{
+ "id": "zhongxiao_bridge_closed",
+ "name": "忠孝橋封閉一天",
+ "group": "封閉",
+ "trust": "僅看方向",
+ "base": "weekday_v1",
+ "event": {
+  "type": "road_closure",
+  "road": "忠孝橋",
+  "from": "04:00",
+  "to": "26:00"
+ },
+ "responses": [
+  "first_day",
+  "adapted"
+ ],
+ "notes": [
+  "忠孝橋雙向全天封閉。",
+  "第一天沒有人事先知道，開到路口才改道。",
+  "公車的行駛時間不受影響，實際上走這座橋的公車也要繞路。"
+ ]
+}

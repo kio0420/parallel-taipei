@@ -162,7 +162,7 @@ def transit(metro: dict, bus: dict, times: dict) -> dict:
             kept = [place[p] for p in line if p in place]
             waits = [headway(starts, p) for p in PERIODS]
             if len(kept) > 1 and any(waits):
-                patterns.append({"line": "", "stops": kept, "seconds": seconds, "headway": waits})
+                patterns.append({"line": "", "route": r["name"], "stops": kept, "seconds": seconds, "headway": waits})
     changes = [[index[t["from"]], index[t["to"]], t["minutes"]] for t in metro["transfers"]]
     return {"stops": stops, "metro_stations": names, "patterns": patterns, "transfers": changes}
 

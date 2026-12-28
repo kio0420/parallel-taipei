@@ -1,0 +1,19 @@
+{
+ "id": "bus_307_doubled",
+ "name": "307 公車加倍班次",
+ "group": "調度",
+ "trust": "僅看方向",
+ "base": "weekday_v1",
+ "event": {
+  "type": "bus_service",
+  "route": "307",
+  "times": 2
+ },
+ "responses": [
+  "adapted"
+ ],
+ "notes": [
+  "307 公車全天加倍班次，兩班之間的時間減半。",
+  "車上不會變擠，也不會坐滿：模型的大眾運輸時間只看班距與站間時間。所以只算到等車變短，沒有算到車上變空。"
+ ]
+}

@@ -47,12 +47,13 @@ class Data(unittest.TestCase):
                                "weekday": [{"from_min": 0, "to_min": 1600, "low_min": 5, "high_min": 5}]}]}
         way = [[10, 20, 30], "ooo", [99, 5, 6, 99], "oooo"]
         bus = {"places": {"1": ["甲", 1, 1], "2": ["虛擬", 1, 1], "3": ["乙", 1, 1], "4": ["丙", 1, 1]},
-               "routes": [{"id": "TPE-1", "stops": [["1", "2", "3", "4"]], "departures": {"go": {"listed": [430, 500], "from_headway": []}}}]}
+               "routes": [{"id": "TPE-1", "name": "1路", "stops": [["1", "2", "3", "4"]], "departures": {"go": {"listed": [430, 500], "from_headway": []}}}]}
         times = {"ride": {"TPE": {w: [1.0, 2] for w in ("am", "noon", "pm")}}, "routes": {"TPE-1": [{w: way for w in ("am", "noon", "pm")}]}}
         got = mode_data.transit(metro, bus, times)
         self.assertEqual([p["stops"] for p in got["patterns"]], [[0, 1, 2], [2, 1, 0], [3, 4, 5]])
         self.assertEqual([p["seconds"][1] for p in got["patterns"]], [[60, 110], [90, 80], [10 + 20 + 5, 30 + 6]])
         self.assertEqual(got["patterns"][2]["headway"], [0, 4500, 0, 0, 0])
+        self.assertEqual(got["patterns"][2]["route"], "1路")
 
 
 class Checks(unittest.TestCase):

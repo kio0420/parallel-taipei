@@ -275,7 +275,7 @@ fn repeat(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning) ->
 fn repeat_with(net: &Network, closures: &[Closure], day: &mut Day, how: &Learning, traffic: Traffic) -> Vec<Round> {
     let (car, motorcycle) = (Guide::new(net, Mode::Car, 0, 2), Guide::new(net, Mode::Motorcycle, 0, 2));
     let place = Place { net, guides: [&car, &motorcycle], traffic, closures };
-    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, None, |_| {}).unwrap().0
+    learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, None, &|_| false, |_, _, _| {}).unwrap().0
 }
 
 #[test]
@@ -290,7 +290,8 @@ fn a_closure_at_night_does_not_make_people_forget_the_roads() {
     let mut day = toy_morning(&net, 1_800, NO);
     let go = |closures: &[Closure], how: &Learning, past: Option<&Past>, day: &mut Day| {
         let place = Place { net: &net, guides: [&guides[0], &guides[1]], traffic: Traffic::default(), closures };
-        learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, past, |_| {}).unwrap()
+        learn(&place, &mut day.0, &day.1, &[[1.0; 6]], &Taste::default(), &mut day.2, how, past, &|_| false, |_, _, _| {})
+            .unwrap()
     };
     let (usual, past) = go(&[], &how, None, &mut day);
     assert_eq!(past.days, usual.len());

@@ -1,0 +1,18 @@
+{
+ "id": "start_an_hour_later",
+ "name": "一半上班族晚一小時上下班",
+ "group": "行為",
+ "trust": "僅看方向",
+ "base": "weekday_v1",
+ "event": {
+  "type": "start_later",
+  "percent_of_workers": 50,
+  "minutes": 60
+ },
+ "responses": [
+  "adapted"
+ ],
+ "notes": [
+  "隨機一半的上班族，全天行程晚一小時。其他人不變。"
+ ]
+}

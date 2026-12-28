@@ -1,0 +1,17 @@
+{
+ "id": "motorcycles_to_transit",
+ "name": "所有機車族改搭大眾運輸",
+ "group": "極端",
+ "trust": "玩具情境",
+ "base": "weekday_v1",
+ "event": {
+  "type": "motorcycles_to_transit"
+ },
+ "responses": [
+  "adapted"
+ ],
+ "notes": [
+  "平常騎機車或被載的人，全部改搭捷運、公車，或騎 YouBike 接捷運。沒有路線可到就走路。",
+  "捷運與公車裝得下這麼多人，是不實際的假設。"
+ ]
+}
