@@ -83,7 +83,8 @@ pub fn exp(x: f64) -> f64 {
     r
 }
 
-fn weight(way: Way, o: &Option_, w: &Weights, t: &Taste) -> f64 {
+/// How much a way counts among the others.
+pub fn weight(way: Way, o: &Option_, w: &Weights, t: &Taste) -> f64 {
     if !o.minutes.is_finite() {
         return 0.0;
     }
@@ -102,21 +103,28 @@ fn weight(way: Way, o: &Option_, w: &Weights, t: &Taste) -> f64 {
 }
 
 /// Chances of a tour: for each bound way, and for each leg the loose ways given no vehicle.
-struct Chances {
-    bound: [f64; 4],
-    loose: f64,
-    legs: Vec<[f64; 5]>,
+#[derive(Clone, Debug)]
+pub struct Chances {
+    /// Car, taken along by car, motorcycle, taken along by motorcycle.
+    pub bound: [f64; 4],
+    pub loose: f64,
+    /// Walk, bike, transit, only buses, bike and metro.
+    pub legs: Vec<[f64; 5]>,
+    /// What these are shares of, by leg; 0 when there is no way without a vehicle.
+    pub sums: Vec<f64>,
 }
 
-fn chances(tour: &Tour, w: &Weights, t: &Taste) -> Chances {
+pub fn chances(tour: &Tour, w: &Weights, t: &Taste) -> Chances {
     // Each factor is compared with the best loose way of its leg to keep the numbers in range.
     let mut bound = [1.0; 4];
     let mut legs = Vec::with_capacity(tour.legs.len());
+    let mut sums = Vec::with_capacity(tour.legs.len());
     let mut stuck = false;
     for leg in &tour.legs {
         let loose = LOOSE.map(|way| weight(way, &leg.options[way as usize], w, t));
         let sum: f64 = loose.iter().sum();
         stuck |= sum <= 0.0;
+        sums.push(sum);
         for (b, way) in bound.iter_mut().zip(BOUND) {
             *b *= weight(way, &leg.options[way as usize], w, t) / if sum > 0.0 { sum } else { 1.0 };
         }
@@ -125,9 +133,9 @@ fn chances(tour: &Tour, w: &Weights, t: &Taste) -> Chances {
     let loose = if stuck { 0.0 } else { 1.0 };
     let all = loose + bound.iter().sum::<f64>();
     if all <= 0.0 {
-        return Chances { bound: [0.0; 4], loose: 1.0, legs };
+        return Chances { bound: [0.0; 4], loose: 1.0, legs, sums };
     }
-    Chances { bound: bound.map(|b| b / all), loose: loose / all, legs }
+    Chances { bound: bound.map(|b| b / all), loose: loose / all, legs, sums }
 }
 
 /// Expected share of each kind of travel among all kinds used, per group. A leg by bus and metro

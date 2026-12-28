@@ -46,6 +46,29 @@ impl Default for Wear {
     }
 }
 
+/// Roads a new bus may take: from expressways without tolls down to lanes with a name, but not alleys (A72).
+const FOR_BUSES: [&str; 9] = [
+    "trunk",
+    "trunk_link",
+    "primary",
+    "primary_link",
+    "secondary",
+    "secondary_link",
+    "tertiary",
+    "tertiary_link",
+    "unclassified",
+];
+
+/// For each of `links`, whether it is on such a road.
+pub fn for_buses(file: &File) -> Vec<bool> {
+    let open = |side: &MaybeSide| matches!(side, MaybeSide::Open(_));
+    let each = |r: &Road| {
+        let good = file.classes.get(r.3).is_some_and(|c| FOR_BUSES.contains(&c.0.as_str()));
+        std::iter::repeat_n(good, usize::from(open(&r.6)) + usize::from(open(&r.7)))
+    };
+    file.roads.iter().flat_map(each).collect()
+}
+
 /// A junction of wide roads is several points on the map, with signals at each. The short links
 /// between them belong to the same stop.
 const INSIDE_JUNCTION_MM: u64 = 40_000;

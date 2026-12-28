@@ -10,7 +10,7 @@ mod owners;
 mod transit;
 
 pub use bikes::{borrow, BikeRide, Outcome as BikeOutcome, Station};
-pub use choice::{choose, exp, tune, Leg, Option_, Taste, Tour, Way, Weights, NONE, WAYS};
+pub use choice::{chances, choose, exp, tune, weight, Chances, Leg, Option_, Taste, Tour, Way, Weights, NONE, WAYS};
 pub use learn::{learn, Drive, Learning, Past, Place, Plans, Round, Stage};
 pub use owners::{equip, Belongings, Owned};
 pub use transit::{Grid, Pattern, Reach, Rules, Transit, Workspace};

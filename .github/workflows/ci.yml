@@ -19,6 +19,7 @@ jobs:
       - run: python3 -m unittest discover -s tests -v
       - run: python3 pipeline/transit/check_package.py
       - run: python3 pipeline/validation/targets.py check
+      - run: python3 pipeline/lite/against_full.py check
       - run: python3 scripts/check_secrets.py
   web:
     runs-on: ubuntu-latest
@@ -30,11 +31,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - run: rustup target add wasm32-unknown-unknown
       - run: npm ci
         working-directory: apps/web
       - run: npm run check && npm test
         working-directory: apps/web
-      - run: npm run data && node test/replay.check.ts && npm run build
+      - run: npm run data && node test/replay.check.ts && node test/lite.check.ts && npm run build
         working-directory: apps/web
   rust:
     runs-on: ubuntu-latest
@@ -53,4 +55,6 @@ jobs:
       - run: zcat data/city/population/zones.json.gz > "$RUNNER_TEMP/zones.json" && cargo run --locked --release -p city-cli -- people "$RUNNER_TEMP/zones.json" "$RUNNER_TEMP/roads.json"
       - run: zcat data/city/modes/modes.json.gz > "$RUNNER_TEMP/modes.json" && cargo run --locked --release -p city-cli -- day "$RUNNER_TEMP/zones.json" "$RUNNER_TEMP/roads.json" "$RUNNER_TEMP/modes.json" --sample 1000 --learn 3 --close 忠孝橋@07:00-22:00 --trips "$RUNNER_TEMP/trips.csv"
       - run: cargo run --locked --release -p city-cli -- day "$RUNNER_TEMP/zones.json" "$RUNNER_TEMP/roads.json" "$RUNNER_TEMP/modes.json" --sample 1000 --learn 2 --days 2 --scenarios scenarios/bl_peak_closure.json,scenarios/bus_307_doubled.json --out "$RUNNER_TEMP/cities" > /dev/null
+      - run: cargo run --locked --release -p city-cli -- day "$RUNNER_TEMP/zones.json" "$RUNNER_TEMP/roads.json" "$RUNNER_TEMP/modes.json" --sample 1000 --learn 1 --lite "$RUNNER_TEMP/town.bin" --try data/city/lite/example.json --out "$RUNNER_TEMP/tried" > /dev/null
+      - run: cargo run --locked --release -p city-cli -- lite "$RUNNER_TEMP/town.bin" data/city/lite/example.json && cat "$RUNNER_TEMP/tried"/*.try.json
       - run: cargo run --locked --release -p city-cli -- drive "$RUNNER_TEMP/roads.json" "$RUNNER_TEMP/trips.csv" --sample 1000
