@@ -59,6 +59,9 @@ pub struct Reach {
     pub cost: u32,
     pub time: u32,
     pub walk: u32,
+    /// Standing at a stop or platform, and vehicles boarded.
+    pub wait: u32,
+    pub rides: u8,
     pub buses: u8,
     pub metro_m: u32,
     /// First metro station entered and last one left.
@@ -66,7 +69,7 @@ pub struct Reach {
 }
 
 impl Reach {
-    const NEVER: Reach = Reach { cost: u32::MAX, time: 0, walk: 0, buses: 0, metro_m: 0, metro: None };
+    const NEVER: Reach = Reach { cost: u32::MAX, time: 0, walk: 0, wait: 0, rides: 0, buses: 0, metro_m: 0, metro: None };
 
     pub fn possible(&self) -> bool {
         self.cost != u32::MAX
@@ -85,6 +88,8 @@ impl Reach {
             cost: self.cost + next.cost,
             time: self.time + next.time,
             walk: self.walk + next.walk,
+            wait: self.wait + next.wait,
+            rides: self.rides + next.rides,
             buses: self.buses + next.buses,
             metro_m: self.metro_m + next.metro_m,
             metro: self.metro.or(next.metro),
@@ -296,6 +301,8 @@ impl Transit {
                 let mut on = here;
                 on.cost += wait * rules.wait / 100 + rules.change_s;
                 on.time += wait;
+                on.wait += wait;
+                on.rides += 1;
                 if platform.is_none() {
                     on.buses += 1;
                 } else if on.metro.is_none() {
@@ -346,6 +353,6 @@ impl Transit {
 
 impl Reach {
     pub fn start(walk_s: u32, rules: &Rules) -> Reach {
-        Reach { cost: 0, time: 0, walk: 0, buses: 0, metro_m: 0, metro: None }.walked(walk_s, rules)
+        Reach { cost: 0, time: 0, walk: 0, wait: 0, rides: 0, buses: 0, metro_m: 0, metro: None }.walked(walk_s, rules)
     }
 }

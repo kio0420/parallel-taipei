@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <title>兩個台北</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/compare.css" />
+  </head>
+  <body>
+    <main>
+      <canvas id="map" aria-label="地圖：左邊是原本的台北，右邊是改變後的台北"></canvas>
+      <header>
+        <h1>兩個台北</h1>
+        <p id="clock">07:30</p>
+        <p id="mood">載入中…</p>
+      </header>
+      <p id="left">原本</p>
+      <p id="right">改變後</p>
+      <button id="wide">看整個雙北</button>
+      <input id="divider" type="range" min="0" max="100" value="50" aria-label="分隔線的位置" />
+      <div id="tip" role="status" hidden></div>
+    </main>
+    <aside>
+      <section>
+        <label>情境 <select id="scenario"></select></label>
+        <div id="responses" role="group" aria-label="什麼時候"></div>
+        <p id="label"><b id="trust"></b> <span id="trust-why"></span></p>
+      </section>
+      <section>
+        <p id="headline"></p>
+        <p id="spread" class="soft"></p>
+        <p id="felt"></p>
+      </section>
+      <section>
+        <h2>受害最多的地區</h2>
+        <ul id="worst" class="ranks"></ul>
+        <h2>反而受益的地區</h2>
+        <ul id="best" class="ranks"></ul>
+        <p class="soft">依居住地算平均每趟。只列出每次重跑方向都相同的地區。</p>
+      </section>
+      <section id="legend">
+        <p><span id="worse" class="ramp"></span> 變慢 <span id="better" class="ramp"></span> 變快</p>
+        <p id="steps" class="soft"></p>
+        <p><i id="same"></i>路上的人 <i id="late"></i>晚到 5 分以上 <i id="early"></i>早到 5 分以上</p>
+      </section>
+      <details>
+        <summary>前後對照</summary>
+        <table><thead><tr><th></th><th>原本</th><th>改變後</th></tr></thead><tbody id="facts"></tbody></table>
+      </details>
+      <details>
+        <summary>誰受影響？</summary>
+        <table><thead><tr><th>年齡</th><th>平均每趟</th></tr></thead><tbody id="ages"></tbody></table>
+        <table><thead><tr><th>交通方式</th><th>平均每趟</th></tr></thead><tbody id="kinds"></tbody></table>
+      </details>
+      <details>
+        <summary>這個情境怎麼算？</summary>
+        <ul id="notes"></ul>
+        <p id="how"></p>
+        <p>每個點是抽出來的一位合成市民，走直線，不是真實路線。每天路況本來就會起伏，所以沒有受影響的人也可能早到或晚到；橘點和藍點一樣多時，表示沒有明顯差別。</p>
+        <p>整個城市的模型大多沒有達到檢驗目標，見<a href="./index.html#misses">哪些目標沒有達到</a>。</p>
+        <p>區界與道路：© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>（ODbL）。其他資料：臺北市政府、新北市政府、臺北大眾捷運股份有限公司、內政部，依<a href="https://data.gov.tw/license">政府資料開放授權條款第 1 版</a>使用。</p>
+      </details>
+      <p><a href="./index.html">看台北捷運的一天</a></p>
+    </aside>
+    <footer>
+      <button id="play" aria-label="播放">播放</button>
+      <label>速度
+        <select id="speed">
+          <option value="60">1 秒 = 1 分</option>
+          <option value="240" selected>1 秒 = 4 分</option>
+          <option value="900">1 秒 = 15 分</option>
+        </select>
+      </label>
+      <div id="time">
+        <p id="count">實線是原本，虛線是改變後</p>
+        <svg id="curve" aria-hidden="true"></svg>
+        <input id="scrub" type="range" step="60" aria-label="時間" />
+      </div>
+    </footer>
+    <script type="module" src="/src/compare.ts"></script>
+  </body>
+</html>

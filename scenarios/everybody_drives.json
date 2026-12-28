@@ -1,0 +1,17 @@
+{
+ "id": "everybody_drives",
+ "name": "所有人都開車",
+ "group": "極端",
+ "trust": "玩具情境",
+ "base": "weekday_v1",
+ "event": {
+  "type": "everybody_drives"
+ },
+ "responses": [
+  "adapted"
+ ],
+ "notes": [
+  "18 歲以上的人都有車而且都開車，其他人搭家人的車。不管停車位夠不夠。",
+  "塞車遠超過模型檢驗過的範圍，而且還沒有穩定。數字沒有意義，只能說「會嚴重塞車」。"
+ ]
+}

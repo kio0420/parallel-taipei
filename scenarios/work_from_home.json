@@ -1,0 +1,18 @@
+{
+ "id": "work_from_home",
+ "name": "20% 上班族在家工作",
+ "group": "行為",
+ "trust": "僅看方向",
+ "base": "weekday_v1",
+ "event": {
+  "type": "stay_home",
+  "percent_of_workers": 20
+ },
+ "responses": [
+  "adapted"
+ ],
+ "notes": [
+  "隨機 20% 的上班族不去公司，下班順路的購物等行程也取消。",
+  "不分職業，所以包含實際上不能在家工作的人。"
+ ]
+}

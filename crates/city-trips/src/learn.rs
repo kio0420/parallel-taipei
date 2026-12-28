@@ -138,7 +138,8 @@ pub struct Past {
 
 /// Repeats the day until it is stable or `most` rounds are over. Without a `past` people know nothing
 /// but the first day; when something changes in a town they know, they must not forget the rest. `tours` get the times people
-/// expect at the end. `told` hears of every round. The last round reports on the plans returned,
+/// expect at the end. `forced` tours choose again after the first day in any case. `told` hears of every
+/// round, with the plans it ran and when each leg arrived, if it was driven and did. The last round reports on the plans returned,
 /// together with what people then know about the roads.
 #[allow(clippy::too_many_arguments)]
 pub fn learn(
@@ -150,7 +151,8 @@ pub fn learn(
     plans: &mut Plans,
     how: &Learning,
     past: Option<&Past>,
-    mut told: impl FnMut(&Round),
+    forced: &dyn Fn(usize) -> bool,
+    mut told: impl FnMut(&Round, &Plans, &[Option<Ms>]),
 ) -> Result<(Vec<Round>, Past), String> {
     let mut first = Vec::with_capacity(tours.len());
     let mut legs = 0;
@@ -165,7 +167,7 @@ pub fn learn(
     let mut known = past.map(|p| p.profile.clone());
     let days = past.map_or(0, |p| p.days);
     loop {
-        let (mut round, mut profile) = one_day(place, plans)?;
+        let (mut round, mut profile, arrived) = one_day(place, plans)?;
         if let Some(before) = &known {
             profile.blend(before, how.newest);
         }
@@ -178,7 +180,8 @@ pub fn learn(
             (first[i]..first[i] + tours[i].legs.len())
                 .any(|j| driven(plans.way[j]).is_some_and(|m| profile.along(MODES[m], &plans.roads[j], plans.start[j]).is_none()))
         };
-        let again: Vec<usize> = (0..tours.len()).filter(|&i| luck(i).part() * 100.0 < share || shut(i)).collect();
+        let again: Vec<usize> =
+            (0..tours.len()).filter(|&i| luck(i).part() * 100.0 < share || (n == 0 && forced(i)) || shut(i)).collect();
         const PART: usize = 100;
         let seen: &[Tour] = tours;
         let new = shared(
@@ -225,7 +228,7 @@ pub fn learn(
         let done = stable(&rounds);
         let last = rounds.last_mut().expect("just added");
         last.stable = done;
-        told(last);
+        told(last, plans, &arrived);
         if (done && rounds.len() >= how.least) || rounds.len() >= how.most {
             let days = days + rounds.len();
             return Ok((rounds, Past { profile, days }));
@@ -241,11 +244,13 @@ pub fn learn(
     }
 }
 
-/// Runs the plans once.
-fn one_day(place: &Place, plans: &Plans) -> Result<(Round, Profile), String> {
+/// Runs the plans once. Also tells when each leg arrived, for those who drove.
+fn one_day(place: &Place, plans: &Plans) -> Result<(Round, Profile, Vec<Option<Ms>>), String> {
     let net = place.net;
     let mut trips = Vec::new();
     let mut routes = Vec::new();
+    let mut legs = Vec::new();
+    let mut arrived = vec![None; plans.way.len()];
     let mut round = Round::default();
     for (j, way) in plans.way.iter().enumerate() {
         round.shares[*way as usize] += 100.0 / plans.way.len() as f64;
@@ -254,6 +259,7 @@ fn one_day(place: &Place, plans: &Plans) -> Result<(Round, Profile), String> {
             let dest = *rest.last().unwrap_or(origin);
             trips.push(Trip { depart: plans.start[j], mode: MODES[k], origin: *origin, dest });
             routes.push(rest.to_vec());
+            legs.push(j);
         }
     }
     round.drivers = trips.len();
@@ -265,12 +271,13 @@ fn one_day(place: &Place, plans: &Plans) -> Result<(Round, Profile), String> {
             total += r.time - trips[r.vehicle].depart;
             round.arrived += 1;
             round.last_arrival = r.time;
+            arrived[legs[r.vehicle]] = Some(r.time);
         }
     })?;
     (round.circles, round.squeezed) = done;
     round.minutes = total as f64 / 60_000.0 / round.arrived.max(1) as f64;
     round.empty_minutes /= 60_000.0 * trips.len().max(1) as f64;
-    Ok((round, watch.profile(net, place.closures)))
+    Ok((round, watch.profile(net, place.closures), arrived))
 }
 
 /// Links, when to set out, and the times expected by car and motorcycle.
