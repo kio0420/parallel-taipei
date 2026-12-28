@@ -18,6 +18,8 @@ const ON_TIME_S: u32 = 300;
 const SURPRISE_S: u32 = 300;
 /// Who would be later than this gives up, as in the metro on its own (A28).
 const TOO_LATE_S: u32 = 3_600;
+/// Walking longer than this is not counted as a way to go.
+const HOPELESS_S: u32 = 3 * 3600;
 /// The last days that are averaged.
 const LAST: usize = 8;
 /// Citizens shown as dots.
@@ -111,6 +113,8 @@ pub struct Day {
     /// Sums over the days.
     seconds: Vec<u32>,
     done: Vec<u8>,
+    /// Days on which there was no way but hours of walking.
+    afoot: Vec<u8>,
     on_time: Vec<u8>,
     wait: Vec<u32>,
     rides: Vec<u8>,
@@ -148,6 +152,7 @@ impl Day {
             days: 0,
             seconds: vec![0; journeys],
             done: vec![0; journeys],
+            afoot: vec![0; journeys],
             on_time: vec![0; journeys],
             wait: vec![0; journeys],
             rides: vec![0; journeys],
@@ -186,6 +191,10 @@ impl Day {
     }
 
     fn put(&mut self, j: usize, x: &Journey, way: Way, start: u32, end: Option<u32>, (wait, rides): (u16, u8)) {
+        // Nobody would do it: the model knows no other way, such as the train from another city.
+        let hopeless = way == Way::Walk && end.is_some_and(|e| e.saturating_sub(start) > HOPELESS_S);
+        self.afoot[j] += u8::from(hopeless);
+        let end = end.filter(|_| !hopeless);
         (self.way[j], self.start[j], self.end[j]) = (way, start, end);
         if let Some(end) = end {
             self.seconds[j] += end.saturating_sub(start);
@@ -199,7 +208,8 @@ impl Day {
 
     /// Forgets the journey and puts another in its place. Only for a single day.
     fn instead(&mut self, j: usize, x: &Journey, way: Way, start: u32, end: Option<u32>, waits: (u16, u8)) {
-        (self.seconds[j], self.done[j], self.on_time[j], self.wait[j], self.rides[j], self.boarded[j]) = (0, 0, 0, 0, 0, 0);
+        (self.seconds[j], self.done[j], self.afoot[j], self.on_time[j]) = (0, 0, 0, 0);
+        (self.wait[j], self.rides[j], self.boarded[j]) = (0, 0, 0);
         self.put(j, x, way, start, end, waits);
     }
 
@@ -679,7 +689,8 @@ fn summary(day: &Day, journeys: &[Journey], sample: u64) -> Value {
         "on_time_percent": hundredth(100.0 * sum(&|j| u64::from(day.on_time[j])) / due.max(1.0)),
         "wait": hundredth(sum(&|j| u64::from(day.wait[j])) / 60.0 / boarded.max(1.0)),
         "changes": hundredth(sum(&|j| u64::from(day.rides[j])) / boarded.max(1.0) - 1.0),
-        "unfinished": real(sum(&|j| if day.off[j] { 0 } else { u64::from(day.days) - u64::from(day.done[j]) })),
+        "unfinished": real(sum(&|j| if day.off[j] { 0 } else { u64::from(day.days) - u64::from(day.done[j]) - u64::from(day.afoot[j]) })),
+        "no_way": real(sum(&|j| u64::from(day.afoot[j]))),
         "called_off": day.off.iter().filter(|o| **o).count() as u64 * sample,
         "by_kind": KINDS.iter().zip(kinds).map(|(k, n)| (k.to_string(), json!(n))).collect::<serde_json::Map<_, _>>(),
         "of_these_bike_and_metro": metro_and_bus,
@@ -969,7 +980,7 @@ mod tests {
         ] {
             for r in responses {
                 let x = of(id, r);
-                let all = |v: &Value| number(&v["trips"]) + number(&v["unfinished"]) + number(&v["called_off"]);
+                let all = |v: &Value| ["trips", "unfinished", "no_way", "called_off"].iter().map(|k| number(&v[*k])).sum::<f64>();
                 assert_eq!(all(&x["before"]), all(&x["after"]), "nobody vanishes: {id} {r}");
             }
         }
@@ -1028,6 +1039,22 @@ mod tests {
     fn the_same_run_twice_gives_the_same_files() {
         let event = [("bridge", json!({"type": "road_closure", "road": "一號橋", "from": "07:00", "to": "10:00"}), BOTH)];
         assert_eq!(run_all("once", &event), run_all("twice", &event));
+    }
+
+    #[test]
+    fn hours_of_walking_are_no_way_to_go() {
+        let all = [0, 1, 2].map(|person| Journey { person, from: 0, to: 1, at: 600, to_be_there: false });
+        let x = &all[0];
+        let mut day = Day::new(3);
+        day.days = 1;
+        day.put(0, x, Way::Walk, 0, Some(HOPELESS_S), (0, 0));
+        day.put(1, x, Way::Walk, 0, Some(HOPELESS_S + 1), (0, 0));
+        day.put(2, x, Way::Car, 0, Some(HOPELESS_S + 1), (0, 0));
+        assert_eq!([0, 1, 2].map(|j| day.minutes(j).is_some()), [true, false, true], "a long drive is a long drive");
+        let one = summary(&day, &all, 10);
+        assert_eq!([&one["trips"], &one["no_way"], &one["unfinished"], &one["by_kind"]["walk"]], [20, 10, 0, 10]);
+        day.instead(1, x, Way::Walk, 0, Some(60), (0, 0));
+        assert_eq!(summary(&day, &all, 10)["no_way"], 0);
     }
 
     #[test]

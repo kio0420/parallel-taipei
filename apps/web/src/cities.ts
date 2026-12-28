@@ -4,7 +4,7 @@ import { clock, number } from "./words.ts";
 export type Row = { name: string; journeys: number; before: number; after: number; change: number; given_up: number; seeds: [number, number] | []; sure: boolean };
 export type City = {
   trips: number; mean: number; median: number; slowest_tenth: number; on_time_percent: number; wait: number; changes: number;
-  unfinished: number; called_off: number; by_kind: Record<string, number>; metro: { riders: number; left_behind: number };
+  unfinished: number; no_way: number; called_off: number; by_kind: Record<string, number>; metro: { riders: number; left_behind: number };
 };
 export type Answer = {
   before: City; after: City; difference: number; seeds: [number, number] | []; sure: boolean;
@@ -92,6 +92,7 @@ export function facts(a: Answer): [string, string, string][] {
     ...Object.keys(kindName).map((k) => both(kindName[k], (c) => `${people(c.by_kind[k])}趟`)),
     both("捷運擠不上第一班", (c) => `${people(c.metro.left_behind)}人`),
     both("沒走完的行程", (c) => `${people(c.unfinished)}趟`),
+    both("只能走 3 小時以上（不算進時間）", (c) => `${people(c.no_way)}趟`),
   ];
   if (a.after.called_off) out.push(both("不用出門的行程", (c) => `${people(c.called_off)}趟`));
   return out;

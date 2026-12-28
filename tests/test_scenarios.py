@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline" / "scenarios"))
 import report  # noqa: E402
 
-CITY = {"trips": 100, "unfinished": 0, "called_off": 0}
+CITY = {"trips": 100, "unfinished": 0, "no_way": 0, "called_off": 0}
 SCENARIO = {"id": "x", "name": "x", "group": "x", "trust": "僅看方向", "notes": [], "event": {"type": "rain"}, "responses": ["adapted"]}
 
 
@@ -45,8 +45,8 @@ class Together(unittest.TestCase):
 
     def test_vanished_journeys_stop_the_report(self):
         with self.assertRaises(SystemExit):
-            self.answer(run(1.0, [1, 1, 1], {"trips": 90, "unfinished": 5, "called_off": 0}))
-        self.answer(run(1.0, [1, 1, 1], {"trips": 90, "unfinished": 5, "called_off": 5}))
+            self.answer(run(1.0, [1, 1, 1], {"trips": 90, "unfinished": 5, "no_way": 0, "called_off": 0}))
+        self.answer(run(1.0, [1, 1, 1], {"trips": 90, "unfinished": 3, "no_way": 2, "called_off": 5}))
 
     def test_results_must_fit_the_scenario_files(self):
         one = report.together(SCENARIO, [run(1.0, [3, 1, 1])] * 5)

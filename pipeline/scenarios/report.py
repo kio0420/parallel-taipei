@@ -68,7 +68,7 @@ def ends(zones: list[dict]) -> tuple[list[dict], list[dict]]:
 
 
 def nobody_lost(x: dict) -> bool:
-    total = lambda c: c["trips"] + c["unfinished"] + c["called_off"]
+    total = lambda c: c["trips"] + c["unfinished"] + c["no_way"] + c["called_off"]
     # Averages over days round to one person.
     return abs(total(x["before"]) - total(x["after"])) <= 2
 
@@ -151,14 +151,14 @@ def signed(v: float) -> str:
 
 
 def table(data: dict) -> str:
-    out = ["| 情境 | 標籤 | 結果 | 平均每趟多花（分） | 5 個種子 | 10% 抽樣 | 多花 5 分以上 | 少花 5 分以上 | 準時到 | 沒走完 |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| 情境 | 標籤 | 結果 | 平均每趟多花（分） | 5 個種子 | 10% 抽樣 | 多花 5 分以上 | 少花 5 分以上 | 準時到 | 沒走完 | 只能走 3 小時以上 |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for s in data["scenarios"]:
         for r, x in s["responses"].items():
             when = {"first_day": "第一天", "adapted": "適應後"}[r]
             late = f"{x['before']['on_time_percent']:.0f}% → {x['after']['on_time_percent']:.0f}%"
             name, low, high = s["name"], *x["seeds"]
-            out.append(f"| {name} | {s['trust']} | {when} | {signed(x['difference'])} | {signed(low)} 至 {signed(high)} | {signed(x['finer']) if x['finer'] is not None else '未算'} | {x['longer_by_5_percent']}% | "
-                       f"{x['shorter_by_5_percent']}% | {late} | {x['after']['unfinished']:,} |")
+            out.append(f"| {name} | {s['trust']} | {when} | {signed(x['difference'])} | {signed(low)} 至 {signed(high)} | {signed(x['finer']) if x['finer'] is not None else '未算'} | {x['longer_by_5_percent']:.1f}% | "
+                       f"{x['shorter_by_5_percent']:.1f}% | {late} | {x['after']['unfinished']:,} | {x['before']['no_way']:,} → {x['after']['no_way']:,} |")
     return "\n".join(out)
 
 

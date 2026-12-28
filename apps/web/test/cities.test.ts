@@ -4,7 +4,7 @@ import { about, facts, headline, more, recovered, spread, step, underWay, type A
 
 const row = (change: number, sure = true): Row => ({ name: "甲區", journeys: 1, before: 20, after: 20 + change, change, given_up: 0, seeds: [change, change], sure });
 const city = (off = 0): City => ({
-  trips: 100, mean: 20, median: 15, slowest_tenth: 60, on_time_percent: 90, wait: 4, changes: 0.5, unfinished: 0, called_off: off,
+  trips: 100, mean: 20, median: 15, slowest_tenth: 60, on_time_percent: 90, wait: 4, changes: 0.5, unfinished: 0, no_way: 0, called_off: off,
   by_kind: { walk: 25_000, bike: 1, transit: 2, car: 3, motorcycle: 4 }, metro: { riders: 9, left_behind: 1_200 },
 });
 const answer = (difference: number, sure = true): Answer => ({
