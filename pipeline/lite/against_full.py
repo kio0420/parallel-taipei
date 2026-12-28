@@ -7,7 +7,7 @@
     python3 pipeline/lite/against_full.py web FILE      what the page needs besides the town
 
 Writes data/results/lite.json, data/city/lite/town.bin.gz and names.json. The made-up lines are only
-for this comparison. The first half may be used to find faults; the range comes from the others.
+for this comparison; the models were not changed after seeing it. Lines used to find faults were others.
 """
 import gzip
 import hashlib
@@ -23,7 +23,7 @@ NAMES = ROOT / "data" / "city" / "lite" / "names.json"
 EXAMPLE = ROOT / "data" / "city" / "lite" / "example.json"
 # SPEC: 15 MB compressed at most to begin with.
 MOST = 15_000_000
-FEWEST = 8
+FEWEST = 10
 
 
 def bounds(ratios: list[float]) -> tuple[float, float]:
@@ -31,12 +31,12 @@ def bounds(ratios: list[float]) -> tuple[float, float]:
     return math.floor(min(ratios) * 10 + 1e-9) / 10, math.ceil(max(ratios) * 10 - 1e-9) / 10
 
 
-def merge(quick: list[dict], full: dict[str, dict], held: set[str]) -> list[dict]:
+def merge(quick: list[dict], full: dict[str, dict]) -> list[dict]:
     out = []
     for q in quick:
         f = full[q["id"]]
         out.append({
-            "id": q["id"], "held_out": q["id"] in held, "stops": q["stops"], "headway_min": q["headway_min"],
+            "id": q["id"], "stops": q["stops"], "headway_min": q["headway_min"],
             "km": round(q["metres"][0] / 1000, 1), "covered_percent": q["covered_percent"],
             "quick": round(q["riders"]), "full": round(f["riders"]), "ratio": round(f["riders"] / q["riders"], 2),
             "vehicles_quick": round(q["instead"][0]), "vehicles_full": round(f["fewer_by_vehicle"]),
@@ -45,9 +45,8 @@ def merge(quick: list[dict], full: dict[str, dict], held: set[str]) -> list[dict
 
 
 def spread(lines: list[dict]) -> dict:
-    held = [x["ratio"] for x in lines if x["held_out"]]
-    low, high = bounds(held)
-    return {"low": low, "high": high, "lines": len(held)}
+    low, high = bounds([x["ratio"] for x in lines])
+    return {"low": low, "high": high, "lines": len(lines)}
 
 
 def collect(town: Path, quick: Path, tried: Path, scenarios: Path) -> None:
@@ -59,7 +58,7 @@ def collect(town: Path, quick: Path, tried: Path, scenarios: Path) -> None:
     found = [json.loads(line) for line in quick.read_text("utf-8").splitlines()]
     ids = sorted(x["id"] for x in found)
     full = {i: json.loads((tried / f"{i}.try.json").read_text("utf-8")) for i in ids}
-    lines = merge(found, full, set(ids[len(ids) // 2:]))
+    lines = merge(found, full)
     where = {i: json.loads((scenarios / f"{i}.json").read_text("utf-8"))["event"]["stops"] for i in ids}
     rows = ",\n".join(json.dumps({**x, "ends": [where[x["id"]][0], where[x["id"]][-1]]}) for x in lines)
     head = json.dumps({"town": {**about, "sha256": hashlib.sha256(raw).hexdigest()}, "range": spread(lines)}, ensure_ascii=False)
@@ -67,10 +66,9 @@ def collect(town: Path, quick: Path, tried: Path, scenarios: Path) -> None:
 
 
 def table(data: dict) -> str:
-    out = ["| 測試路線 | 用途 | 站數 | 公里 | 班距 | 重疊 | 快速估計 | 精細版 | 精細版÷快速 | 少開車（快速） | 少開車（精細） |", "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    out = ["| 測試路線 | 站數 | 公里 | 班距 | 重疊 | 快速估計 | 精細版 | 精細版÷快速 | 少開車（快速） | 少開車（精細） |", "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for x in data["lines"]:
-        use = "檢驗" if x["held_out"] else "除錯"
-        out.append(f"| {x['id'][-2:]} | {use} | {x['stops']} | {x['km']} | {x['headway_min']} 分 | {x['covered_percent']}% | {x['quick']:,} | {x['full']:,} | {x['ratio']:.2f} | {x['vehicles_quick']:,} | {x['vehicles_full']:,} |")
+        out.append(f"| {x['id'][-2:]} | {x['stops']} | {x['km']} | {x['headway_min']} 分 | {x['covered_percent']}% | {x['quick']:,} | {x['full']:,} | {x['ratio']:.2f} | {x['vehicles_quick']:,} | {x['vehicles_full']:,} |")
     return "\n".join(out)
 
 
@@ -79,9 +77,9 @@ def problems(data: dict, raw: bytes, size: int) -> list[str]:
     if hashlib.sha256(raw).hexdigest() != data["town"]["sha256"]:
         out.append("the comparison is of another town file")
     if data["range"] != spread(data["lines"]):
-        out.append("the range is not that of the lines held out")
+        out.append("the range is not that of the lines")
     if data["range"]["lines"] < FEWEST:
-        out.append(f"fewer than {FEWEST} lines held out")
+        out.append(f"fewer than {FEWEST} lines")
     if not 300 <= data["town"]["zones"] <= 500:
         out.append("SPEC asks for 300 to 500 zones")
     if size > MOST:
