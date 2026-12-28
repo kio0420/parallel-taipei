@@ -31,9 +31,11 @@ struct Question {
     road_only: bool,
 }
 
+// The prefix keeps the names below apart from functions of the C library, such as `open`, outside the browser.
+
 /// Room for `size` bytes, for a town or a question.
 #[no_mangle]
-pub extern "C" fn room(size: usize) -> *mut u8 {
+pub extern "C" fn lite_room(size: usize) -> *mut u8 {
     DESK.with_borrow_mut(|d| {
         d.paper = vec![0; size];
         d.paper.as_mut_ptr()
@@ -42,7 +44,7 @@ pub extern "C" fn room(size: usize) -> *mut u8 {
 
 /// Where the answer begins. Only valid until the next call.
 #[no_mangle]
-pub extern "C" fn answer() -> *const u8 {
+pub extern "C" fn lite_answer() -> *const u8 {
     DESK.with_borrow(|d| d.paper.as_ptr())
 }
 
@@ -53,7 +55,7 @@ fn reply(d: &mut Desk, v: Result<Value, String>) -> usize {
 
 /// Takes the town from the room. Returns the length of the answer.
 #[no_mangle]
-pub extern "C" fn open() -> usize {
+pub extern "C" fn lite_open() -> usize {
     DESK.with_borrow_mut(|d| {
         let town = Town::unpack(&d.paper);
         let v = town.map(|t| {
@@ -78,7 +80,7 @@ pub extern "C" fn open() -> usize {
 
 /// Takes a question from the room. Returns the length of the answer.
 #[no_mangle]
-pub extern "C" fn ask() -> usize {
+pub extern "C" fn lite_ask() -> usize {
     DESK.with_borrow_mut(|d| {
         let v = respond(d.town.as_ref(), &d.paper);
         reply(d, v)

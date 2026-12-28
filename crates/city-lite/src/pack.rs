@@ -117,14 +117,14 @@ pub fn pack(p: &Parts) -> Vec<u8> {
 
 /// The parts from what `pack` made.
 pub fn unpack(bytes: &[u8]) -> Result<Parts, String> {
-    let all: Vec<i32> = bytes.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+    let all: Vec<i32> = bytes.as_chunks::<4>().0.iter().map(|b| i32::from_le_bytes(*b)).collect();
     let mut i = In(&all);
     if i.one()? != KIND as usize || !bytes.len().is_multiple_of(4) {
         return Err("not a town of this version".into());
     }
     let each = i.one()? as u32;
     let scale = i.one()? as f64 / 1e6;
-    let periods: Vec<(u32, u32)> = i.sizes()?.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let periods: Vec<(u32, u32)> = i.sizes()?.as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect();
     let mut spots = || Ok::<_, String>(i.steps()?.into_iter().zip(i.steps()?).collect::<Vec<_>>());
     let (stops, nodes) = (spots()?, spots()?);
     let stations = i.one()?;
@@ -151,7 +151,7 @@ pub fn unpack(bytes: &[u8]) -> Result<Parts, String> {
             at += n;
         }
     }
-    let transfers = i.sizes()?.chunks_exact(3).map(|t| (t[0] as usize, t[1] as usize, t[2])).collect();
+    let transfers = i.sizes()?.as_chunks::<3>().0.iter().map(|t| (t[0] as usize, t[1] as usize, t[2])).collect();
     let from = i.steps()?;
     let ahead = i.list()?;
     let (metres, tenths) = (i.sizes()?, i.sizes()?);
@@ -162,7 +162,8 @@ pub fn unpack(bytes: &[u8]) -> Result<Parts, String> {
     let halt_s = i.sizes()?;
     let places = i.list()?;
     let paces = i.sizes()?;
-    let pace = places.chunks_exact(2).zip(paces.chunks_exact(periods.len().max(1))).map(|(p, v)| ((p[0], p[1]), v.to_vec()));
+    let pace =
+        places.as_chunks::<2>().0.iter().zip(paces.chunks_exact(periods.len().max(1))).map(|(p, v)| ((p[0], p[1]), v.to_vec()));
     let pace = pace.collect();
     let sizes = i.sizes()?;
     let mut places = i.steps()?.into_iter().zip(i.steps()?);
