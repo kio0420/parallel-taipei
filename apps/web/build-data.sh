@@ -14,3 +14,4 @@ cargo build --locked --release -q -p city-lite --target wasm32-unknown-unknown
 mkdir -p "$out/lite"
 cp target/wasm32-unknown-unknown/release/city_lite.wasm data/city/lite/town.bin.gz data/city/basemap/districts.json "$out/lite/"
 python3 pipeline/lite/against_full.py web "$out/lite/about.json"
+python3 pipeline/scenarios/report.py web "$out/cities"
