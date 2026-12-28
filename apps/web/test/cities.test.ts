@@ -8,7 +8,7 @@ const city = (off = 0): City => ({
   by_kind: { walk: 25_000, bike: 1, transit: 2, car: 3, motorcycle: 4 }, metro: { riders: 9, left_behind: 1_200 },
 });
 const answer = (difference: number, sure = true): Answer => ({
-  before: city(), after: city(), difference, seeds: [difference - 0.2, difference + 0.2], sure, longer_by_5_percent: 1, shorter_by_5_percent: 1, longer_by_60: 0,
+  before: city(), after: city(), difference, seeds: [difference - 0.2, difference + 0.2], sure, finer: null, longer_by_5_percent: 1, shorter_by_5_percent: 1, longer_by_60: 0,
   recovery_min: 35, zones: [], worst: [], best: [], ages: [], kinds: [],
 });
 
@@ -42,7 +42,8 @@ test("words", () => {
   assert.equal(headline(answer(1.2)), "平均每趟多花 1.2 分鐘");
   assert.equal(headline(answer(-1.2)), "平均每趟少花 1.2 分鐘");
   assert.equal(headline(answer(1.2, false)), "整個城市的平均看不出差別");
-  assert.equal(spread(answer(1)), "用 5 個種子重跑：+0.8 分至 +1.2 分");
+  assert.equal(spread(answer(1)), "5 個種子的範圍：+0.8 分至 +1.2 分");
+  assert.equal(spread({ ...answer(1), finer: 1.1 }), "5 個種子的範圍：+0.8 分至 +1.2 分；換成 10% 抽樣是 +1.1 分");
   assert.match(recovered(answer(1), "first_day"), /35 分鐘/);
   assert.equal(recovered(answer(1), "adapted"), "");
   assert.deepEqual(facts(answer(1)).find((f) => f[0] === "走路"), ["走路", "2.5 萬趟", "2.5 萬趟"]);

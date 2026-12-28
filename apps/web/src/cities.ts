@@ -8,12 +8,13 @@ export type City = {
 };
 export type Answer = {
   before: City; after: City; difference: number; seeds: [number, number] | []; sure: boolean;
+  finer: number | null;
   longer_by_5_percent: number; shorter_by_5_percent: number; longer_by_60: number; recovery_min: number | null;
   zones: Row[]; worst: string[]; best: string[]; ages: Row[]; kinds: Row[];
 };
 export type Response = "first_day" | "adapted";
 export type Scenario = { id: string; name: string; group: string; trust: string; notes: string[]; responses: Partial<Record<Response, Answer>> };
-export type About = { each_stands_for: number; seed: number; days: number; seeds: number[]; seeds_each_stands_for: number };
+export type About = { each_stands_for: number; days: number; seeds: number[]; finer_each_stands_for: number };
 
 /** Start and length in tens of seconds, and how. */
 type Trip = [start: number, takes: number, kind: number];
@@ -72,7 +73,8 @@ export function headline(a: Answer): string {
 }
 
 export function spread(a: Answer): string {
-  return a.seeds.length ? `用 5 個種子重跑：${more(a.seeds[0])}至 ${more(a.seeds[1])}` : "";
+  const finer = a.finer === null ? "" : `；換成 10% 抽樣是 ${more(a.finer)}`;
+  return a.seeds.length ? `5 個種子的範圍：${more(a.seeds[0])}至 ${more(a.seeds[1])}${finer}` : "";
 }
 
 const people = (n: number) => (n >= 10_000 ? `${(n / 10_000).toFixed(1)} 萬` : `${number(n)} `);
@@ -85,8 +87,8 @@ export function facts(a: Answer): [string, string, string][] {
     both("中位數", (c) => `${c.median.toFixed(1)} 分`),
     both("最慢的 10%", (c) => `${c.slowest_tenth.toFixed(1)} 分`),
     both("準時到達", (c) => `${c.on_time_percent.toFixed(1)}%`),
-    both("等車（每趟）", (c) => `${c.wait.toFixed(1)} 分`),
-    both("轉乘（每趟）", (c) => `${c.changes.toFixed(2)} 次`),
+    both("等車（搭車的每趟）", (c) => `${c.wait.toFixed(1)} 分`),
+    both("轉乘（搭車的每趟）", (c) => `${c.changes.toFixed(2)} 次`),
     ...Object.keys(kindName).map((k) => both(kindName[k], (c) => `${people(c.by_kind[k])}趟`)),
     both("捷運擠不上第一班", (c) => `${people(c.metro.left_behind)}人`),
     both("沒走完的行程", (c) => `${people(c.unfinished)}趟`),

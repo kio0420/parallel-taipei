@@ -230,7 +230,7 @@ function start(file: { about: About; scenarios: Scenario[] }, districts: Distric
   new ResizeObserver(() => (curve(), (dirty = true))).observe($("curve"));
 
   const a = file.about;
-  $("how").textContent = `主要數字來自 ${100 / a.each_stands_for}% 抽樣的一次模擬；範圍來自 ${a.seeds.length} 個種子、${100 / a.seeds_each_stands_for}% 抽樣。「適應後」是每天重複 ${a.days} 天，和多過同樣天數、但沒有改變的城市相比。`;
+  $("how").textContent = `數字是 ${a.seeds.length} 個種子的平均，每個種子抽 ${100 / a.each_stands_for}% 的市民。第一天的停駛、封橋與大雨，另外用 ${100 / a.finer_each_stands_for}% 抽樣確認。「適應後」是每天重複 ${a.days} 天，和多過同樣天數、但沒有改變的城市相比。`;
   void show();
 
   let last = 0;

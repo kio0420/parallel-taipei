@@ -590,7 +590,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut close = None;
     let mut wear = roads::Wear::default();
     let mut times_path = None;
-    let (mut scenarios, mut days, mut out) = (Vec::new(), 12, String::from("data/cache/scenarios"));
+    let (mut scenarios, mut days, mut out) = (Vec::new(), 24, String::from("data/cache/scenarios"));
     for pair in options.chunks(2) {
         let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
         let number = || value.parse::<f64>().map_err(|_| format!("{name}: {value} is not a number"));

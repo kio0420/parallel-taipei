@@ -19,7 +19,7 @@ const SURPRISE_S: u32 = 300;
 /// Who would be later than this gives up, as in the metro on its own (A28).
 const TOO_LATE_S: u32 = 3_600;
 /// The last days that are averaged.
-const LAST: usize = 4;
+const LAST: usize = 8;
 /// Citizens shown as dots.
 const SHOWN: usize = 2_500;
 
@@ -114,6 +114,8 @@ pub struct Day {
     on_time: Vec<u8>,
     wait: Vec<u32>,
     rides: Vec<u8>,
+    /// Days by metro or bus.
+    boarded: Vec<u8>,
     drove: u64,
     /// The last day.
     pub start: Vec<u32>,
@@ -149,6 +151,7 @@ impl Day {
             on_time: vec![0; journeys],
             wait: vec![0; journeys],
             rides: vec![0; journeys],
+            boarded: vec![0; journeys],
             drove: 0,
             start: vec![0; journeys],
             end: vec![None; journeys],
@@ -190,12 +193,13 @@ impl Day {
             self.on_time[j] += u8::from(x.to_be_there && end <= x.at * 60 + ON_TIME_S);
             self.wait[j] += u32::from(wait);
             self.rides[j] += rides;
+            self.boarded[j] += u8::from(rides > 0);
         }
     }
 
     /// Forgets the journey and puts another in its place. Only for a single day.
     fn instead(&mut self, j: usize, x: &Journey, way: Way, start: u32, end: Option<u32>, waits: (u16, u8)) {
-        (self.seconds[j], self.done[j], self.on_time[j], self.wait[j], self.rides[j]) = (0, 0, 0, 0, 0);
+        (self.seconds[j], self.done[j], self.on_time[j], self.wait[j], self.rides[j], self.boarded[j]) = (0, 0, 0, 0, 0, 0);
         self.put(j, x, way, start, end, waits);
     }
 
@@ -660,7 +664,7 @@ fn summary(day: &Day, journeys: &[Journey], sample: u64) -> Value {
     let days = f64::from(day.days.max(1));
     let real = |n: f64| (n / days * sample as f64).round() as u64;
     let due = sum(&|j| if journeys[j].to_be_there && !day.off[j] { u64::from(day.days) } else { 0 });
-    let boarded = sum(&|j| if day.rides[j] > 0 { u64::from(day.done[j]) } else { 0 });
+    let boarded = sum(&|j| u64::from(day.boarded[j]));
     let mut kinds = [0u64; KINDS.len()];
     let mut metro_and_bus = 0;
     for j in (0..journeys.len()).filter(|&j| day.end[j].is_some()) {
@@ -779,6 +783,7 @@ pub fn run(u: &Usual, all: &[Scenario], days: usize, out: &str, step: &dyn Fn(&s
     let write =
         |name: String, text: String| std::fs::write(format!("{out}/{name}"), text).map_err(|e| format!("{out}/{name}: {e}"));
     let mut same: Option<Day> = None;
+    let last = LAST.min(days / 2);
     for s in all {
         step(&format!("== {}", s.id));
         let c = change(u, &s.event)?;
@@ -806,11 +811,11 @@ pub fn run(u: &Usual, all: &[Scenario], days: usize, out: &str, step: &dyn Fn(&s
                 Response::Adapted => {
                     if same.is_none() {
                         step("== the city as it was, for as many days");
-                        let day = repeat(u, &nothing(u), days, LAST, step)?;
+                        let day = repeat(u, &nothing(u), days, last, step)?;
                         write("same.od.csv".into(), metro_demand(u, &day, u.cost))?;
                         same = Some(day);
                     }
-                    let now = repeat(u, &c, days, LAST, step)?;
+                    let now = repeat(u, &c, days, last, step)?;
                     ("adapted", same.as_ref().expect("just made"), now)
                 }
             };

@@ -1,13 +1,14 @@
-"""Puts the runs of `city-cli day --scenarios` together: numbers from the finest run, and how far
-other seeds agree with them. Standard library only.
+"""Puts the runs of `city-cli day --scenarios` together: the average of the seeds, how far they agree,
+and whether a run with more people agrees too. Standard library only.
 
-    python3 pipeline/scenarios/report.py MAIN_DIR SEED_DIR SEED_DIR ...
+    python3 pipeline/scenarios/report.py FINE_DIR SEED_DIR SEED_DIR ...     FINE_DIR may lack scenarios
     python3 pipeline/scenarios/report.py web OUT_DIR     what the page shows, from the committed results
     python3 pipeline/scenarios/report.py table           the table of docs/VALIDATION.md
     python3 pipeline/scenarios/report.py check           are the committed results of these scenarios?
 
 Writes data/results/scenarios.json, and data/results/cities/ID.json.gz with people to show on the map.
 """
+import functools
 import gzip
 import json
 import shutil
@@ -33,15 +34,28 @@ def agree(values: list[float]) -> bool:
     return bool(values) and (min(values) > 0 or max(values) < 0)
 
 
+def average(values: list):
+    """The same report from several seeds as one. Without a recovery in one seed there is none."""
+    first = values[0]
+    if any(v is None for v in values):
+        return None
+    if isinstance(first, dict):
+        return {k: average([v[k] for v in values]) for k in first if k != "dots"}
+    if isinstance(first, list):
+        return [average(list(v)) for v in zip(*values)]
+    mean = sum(values) / len(values)
+    return round(mean) if all(isinstance(v, int) for v in values) else round(mean, 2)
+
+
 def rows(names: list[str], main: list, others: list[list]) -> list[dict]:
-    """Change per group of people: [journeys, before, after, given up] of the main run, checked against the seeds."""
+    """Change per group of people: [journeys, before, after, given up] on average, checked against every seed."""
     out = []
     for i, name in enumerate(names):
         n, before, after, lost = main[i]
         seen = [round(o[i][2] - o[i][1], 2) for o in others]
         change = round(after - before, 2)
         out.append({"name": name, "journeys": n, "before": before, "after": after, "change": change, "given_up": lost,
-                    "seeds": [min(seen), max(seen)] if seen else [], "sure": bool(seen) and agree([change, *seen]) and n >= ENOUGH})
+                    "seeds": [min(seen), max(seen)], "sure": len(seen) > 1 and agree(seen) and n >= ENOUGH})
     return out
 
 
@@ -59,37 +73,45 @@ def nobody_lost(x: dict) -> bool:
     return abs(total(x["before"]) - total(x["after"])) <= 2
 
 
-def together(scenario: dict, main: dict, seeds: list[dict]) -> dict:
+def together(scenario: dict, seeds: list[dict], fine: dict | None = None) -> dict:
     out = {k: scenario[k] for k in ("id", "name", "group", "trust", "notes")}
     if scenario["trust"] not in TRUST:
         raise SystemExit(f"{scenario['id']}: no such label")
     out["responses"] = {}
     for r in scenario["responses"]:
-        x = main["responses"][r]
-        if not nobody_lost(x):
-            raise SystemExit(f"{scenario['id']} {r}: journeys vanished")
         others = [s["responses"][r] for s in seeds]
+        if not all(nobody_lost(o) for o in others):
+            raise SystemExit(f"{scenario['id']} {r}: journeys vanished")
+        x = average(others)
+        finer = fine["responses"].get(r) if fine else None
         seen = [o["difference"] for o in others]
-        zones = rows([*main["zones"], "外縣市"], x["zones"], [o["zones"] for o in others])
+        zones = rows([*seeds[0]["zones"], "外縣市"], x["zones"], [o["zones"] for o in others])
         worst, best = ends(zones)
         out["responses"][r] = {
             **{k: x[k] for k in ("before", "after", "difference", "longer_by_5_percent", "shorter_by_5_percent", "longer_by_60", "recovery_min")},
-            "seeds": [min(seen), max(seen)] if seen else [], "sure": agree([x["difference"], *seen]) if seen else False,
+            "seeds": [min(seen), max(seen)], "sure": len(seen) > 1 and agree([*seen, *([finer["difference"]] if finer else [])]),
+            "finer": finer["difference"] if finer else None,
             "zones": zones, "worst": [z["name"] for z in worst], "best": [z["name"] for z in best],
-            "ages": rows(main["ages"], x["ages"], [o["ages"] for o in others]),
-            "kinds": rows(main["kinds"], x["kinds"], [o["kinds"] for o in others]),
+            "ages": rows(seeds[0]["ages"], x["ages"], [o["ages"] for o in others]),
+            "kinds": rows(seeds[0]["kinds"], x["kinds"], [o["kinds"] for o in others]),
         }
     return out
 
 
-def crowd(binary: str, demand: Path, sample: int, event: dict | None) -> dict:
+@functools.cache
+def crowd(demand: Path, close: tuple[str, ...]) -> dict:
     """The metro of that day, train by train: how many could not get on the first one."""
-    command = [binary, "metro", str(ROOT / "data/city/metro/network.json"), "--sample", str(sample)]
-    if event and event["type"] in ("rail_closure", "station_closure"):
-        command += ["--close", event.get("line") or event["station"], event["from"], event["to"]]
+    command = [str(ROOT / "target/release/city-cli"), "metro", str(ROOT / "data/city/metro/network.json"), "--sample", "10", *close]
     with open(demand, "rb") as f:
         found = json.loads(subprocess.run(command, stdin=f, capture_output=True, check=True).stdout)
     return {"riders": found["people"], "left_behind": found["left_behind_people"]}
+
+
+def closed(event: dict) -> tuple[str, ...]:
+    """The metro is closed after people adapted too."""
+    if event["type"] not in ("rail_closure", "station_closure"):
+        return ()
+    return ("--close", event.get("line") or event["station"], event["from"], event["to"])
 
 
 def scenarios() -> list[dict]:
@@ -99,22 +121,25 @@ def scenarios() -> list[dict]:
     return [found[i] for i in ORDER]
 
 
-def build(main_dir: Path, seed_dirs: list[Path]) -> None:
+def build(fine_dir: Path, seed_dirs: list[Path]) -> None:
     load = lambda d, i: json.loads((d / f"{i}.json").read_text("utf-8"))
-    binary = str(ROOT / "target/release/city-cli")
     (RESULTS / "cities").mkdir(parents=True, exist_ok=True)
     out, about = [], None
     for s in scenarios():
-        main, seeds = load(main_dir, s["id"]), [load(d, s["id"]) for d in seed_dirs]
-        about = {"each_stands_for": main["each_stands_for"], "seed": main["seed"], "days": main["days"],
-                 "seeds": [x["seed"] for x in seeds], "seeds_each_stands_for": seeds[0]["each_stands_for"] if seeds else 0}
-        one = together(s, main, seeds)
+        seeds = [load(d, s["id"]) for d in seed_dirs]
+        fine = load(fine_dir, s["id"]) if (fine_dir / f"{s['id']}.json").exists() else None
+        each = seeds[0]["each_stands_for"]
+        about = {"each_stands_for": each, "seeds": [x["seed"] for x in seeds], "days": seeds[0]["days"], "finer_each_stands_for": 10}
+        if fine and fine["each_stands_for"] != about["finer_each_stands_for"]:
+            raise SystemExit("the finer run is not of 10%")
+        one = together(s, seeds, fine)
         for r, x in one["responses"].items():
-            usual = main_dir / ("usual.od.csv" if r == "first_day" else "same.od.csv")
-            x["before"]["metro"] = crowd(binary, usual, main["each_stands_for"], None)
-            x["after"]["metro"] = crowd(binary, main_dir / f"{s['id']}.{r}.od.csv", main["each_stands_for"], s["event"])
+            usual = "usual.od.csv" if r == "first_day" else "same.od.csv"
+            x["before"]["metro"] = average([crowd(d / usual, ()) for d in seed_dirs])
+            x["after"]["metro"] = average([crowd(d / f"{s['id']}.{r}.od.csv", closed(s["event"])) for d in seed_dirs])
         out.append(one)
-        shown = {r: {"dots": x["dots"], "on_the_way": x["on_the_way"]} for r, x in main["responses"].items()}
+        # The people on the map are those of the first seed.
+        shown = {r: {"dots": seeds[0]["responses"][r]["dots"], "on_the_way": average([x["responses"][r]["on_the_way"] for x in seeds])} for r in s["responses"]}
         text = json.dumps(shown, separators=(",", ":")).encode()
         (RESULTS / "cities" / f"{s['id']}.json.gz").write_bytes(gzip.compress(text, 9, mtime=0))
     lines = ",\n".join(json.dumps(s, ensure_ascii=False) for s in out)
@@ -126,13 +151,13 @@ def signed(v: float) -> str:
 
 
 def table(data: dict) -> str:
-    out = ["| 情境 | 標籤 | 結果 | 平均每趟多花（分） | 5 個種子 | 多花 5 分以上 | 少花 5 分以上 | 準時到 | 沒走完 |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+    out = ["| 情境 | 標籤 | 結果 | 平均每趟多花（分） | 5 個種子 | 10% 抽樣 | 多花 5 分以上 | 少花 5 分以上 | 準時到 | 沒走完 |", "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for s in data["scenarios"]:
         for r, x in s["responses"].items():
             when = {"first_day": "第一天", "adapted": "適應後"}[r]
             late = f"{x['before']['on_time_percent']:.0f}% → {x['after']['on_time_percent']:.0f}%"
             name, low, high = s["name"], *x["seeds"]
-            out.append(f"| {name} | {s['trust']} | {when} | {signed(x['difference'])} | {signed(low)} 至 {signed(high)} | {x['longer_by_5_percent']}% | "
+            out.append(f"| {name} | {s['trust']} | {when} | {signed(x['difference'])} | {signed(low)} 至 {signed(high)} | {signed(x['finer']) if x['finer'] is not None else '未算'} | {x['longer_by_5_percent']}% | "
                        f"{x['shorter_by_5_percent']}% | {late} | {x['after']['unfinished']:,} |")
     return "\n".join(out)
 
