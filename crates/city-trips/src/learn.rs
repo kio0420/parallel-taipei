@@ -57,6 +57,8 @@ pub struct Learning {
     /// Rounds with `first`; after them the share falls like 1/n.
     pub steady: usize,
     pub most: usize,
+    /// Go on for this many rounds even when stable, to compare with others that took as long.
+    pub least: usize,
     /// Also choose another kind of travel, not only the way and the time.
     pub modes: bool,
     /// How much the newest day counts in what people expect, percent; the rest is older days.
@@ -66,7 +68,7 @@ pub struct Learning {
 
 impl Default for Learning {
     fn default() -> Self {
-        Learning { first: 10.0, last: 3.0, steady: 20, most: 40, modes: true, newest: 30, seed: 1 }
+        Learning { first: 10.0, last: 3.0, steady: 20, most: 40, least: 0, modes: true, newest: 30, seed: 1 }
     }
 }
 
@@ -127,7 +129,15 @@ fn driven(way: Way) -> Option<usize> {
     }
 }
 
-/// Repeats the day until it is stable or `most` rounds are over. `tours` get the times people
+/// What people know about the roads from the days before, and how many days these were.
+#[derive(Clone)]
+pub struct Past {
+    pub profile: Profile,
+    pub days: usize,
+}
+
+/// Repeats the day until it is stable or `most` rounds are over. Without a `past` people know nothing
+/// but the first day; when something changes in a town they know, they must not forget the rest. `tours` get the times people
 /// expect at the end. `told` hears of every round. The last round reports on the plans returned,
 /// together with what people then know about the roads.
 #[allow(clippy::too_many_arguments)]
@@ -139,8 +149,9 @@ pub fn learn(
     taste: &Taste,
     plans: &mut Plans,
     how: &Learning,
+    past: Option<&Past>,
     mut told: impl FnMut(&Round),
-) -> Result<(Vec<Round>, Profile), String> {
+) -> Result<(Vec<Round>, Past), String> {
     let mut first = Vec::with_capacity(tours.len());
     let mut legs = 0;
     for t in tours.iter() {
@@ -151,7 +162,8 @@ pub fn learn(
         return Err("tours, stages and plans do not fit together".into());
     }
     let mut rounds: Vec<Round> = Vec::new();
-    let mut known: Option<Profile> = None;
+    let mut known = past.map(|p| p.profile.clone());
+    let days = past.map_or(0, |p| p.days);
     loop {
         let (mut round, mut profile) = one_day(place, plans)?;
         if let Some(before) = &known {
@@ -160,7 +172,7 @@ pub fn learn(
         let n = rounds.len();
         let share = if n < how.steady { how.first } else { (how.first * how.steady as f64 / (n + 1) as f64).max(how.last) };
         // Everybody draws for themselves, so the order of work does not matter.
-        let luck = |i: usize| Random(how.seed ^ ((n as u64 + 1) << 40) ^ (i as u64).wrapping_mul(0x9E37_79B9));
+        let luck = |i: usize| Random(how.seed ^ (((days + n) as u64 + 1) << 40) ^ (i as u64).wrapping_mul(0x9E37_79B9));
         // Who finds the road closed thinks again in any case.
         let shut = |i: usize| {
             (first[i]..first[i] + tours[i].legs.len())
@@ -214,8 +226,9 @@ pub fn learn(
         let last = rounds.last_mut().expect("just added");
         last.stable = done;
         told(last);
-        if done || rounds.len() >= how.most {
-            return Ok((rounds, profile));
+        if (done && rounds.len() >= how.least) || rounds.len() >= how.most {
+            let days = days + rounds.len();
+            return Ok((rounds, Past { profile, days }));
         }
         known = Some(profile);
         for (i, t) in again.into_iter().zip(new) {
