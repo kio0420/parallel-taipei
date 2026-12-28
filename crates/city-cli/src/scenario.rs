@@ -4,7 +4,8 @@
 use city_core::{Closure, Ms, Network, Search};
 use city_people::{Citizen, Kind, Role};
 use city_trips::{
-    learn, metres, Belongings, Learning, Option_, Past, Place, Plans, Random, Rules, Stage, Tour, Way, Weights, NONE,
+    learn, metres, weight, Belongings, Learning, Option_, Past, Place, Plans, Random, Rules, Stage, Taste, Tour, Way, Weights,
+    NONE,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -37,16 +38,50 @@ pub enum Response {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Event {
-    RailClosure { line: String, from: String, to: String },
-    StationClosure { station: String, from: String, to: String },
-    RoadClosure { road: String, from: String, to: String },
-    Rain { outside_feels_percent: u32, wet_minutes: u32, road_speed_percent: u64, road_capacity_percent: u64 },
-    BusService { route: String, times: u32 },
-    BusLane { route: String },
-    StayHome { percent_of_workers: u64 },
-    StartLater { percent_of_workers: u64, minutes: u32 },
+    RailClosure {
+        line: String,
+        from: String,
+        to: String,
+    },
+    StationClosure {
+        station: String,
+        from: String,
+        to: String,
+    },
+    RoadClosure {
+        road: String,
+        from: String,
+        to: String,
+    },
+    Rain {
+        outside_feels_percent: u32,
+        wet_minutes: u32,
+        road_speed_percent: u64,
+        road_capacity_percent: u64,
+    },
+    BusService {
+        route: String,
+        times: u32,
+    },
+    BusLane {
+        route: String,
+    },
+    StayHome {
+        percent_of_workers: u64,
+    },
+    StartLater {
+        percent_of_workers: u64,
+        minutes: u32,
+    },
     EverybodyDrives {},
     MotorcyclesToTransit {},
+    /// A new line out and back. Places as longitude and latitude; seconds between stops by time of day.
+    NewBus {
+        stops: Vec<(f64, f64)>,
+        headway_min: u32,
+        out: Vec<Vec<u32>>,
+        back: Vec<Vec<u32>>,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -290,7 +325,33 @@ fn bus_lane(u: &Usual, route: &str, all: &mut [Line]) -> Result<Vec<usize>, Stri
     Ok(taken)
 }
 
-const LOOSE: [Way; 5] = [Way::Walk, Way::Bike, Way::Transit, Way::BusOnly, Way::BikeAndMetro];
+/// The lines of the city and a new one, whose stops come after all others.
+pub fn with_new_bus(lines: &Lines, event: &Event) -> Result<Vec<Line>, String> {
+    let Event::NewBus { stops, headway_min, out, back } = event else { return Err("not a new bus".into()) };
+    let times = lines.patterns.first().map_or(0, |l| l.headway.len());
+    let fits = |s: &[Vec<u32>]| s.len() == times && s.iter().all(|s| s.len() + 1 == stops.len() && s.iter().all(|v| *v > 0));
+    if stops.len() < 2 || *headway_min == 0 || !fits(out) || !fits(back) {
+        return Err("the new bus has no headway, or its times do not fit its stops".into());
+    }
+    let first = lines.stops.len();
+    let there: Vec<usize> = (first..first + stops.len()).collect();
+    let line = |stops: Vec<usize>, seconds: &Vec<Vec<u32>>| Line {
+        line: String::new(),
+        route: NEW_ROUTE.into(),
+        stops,
+        seconds: seconds.clone(),
+        headway: vec![headway_min * 60; times],
+    };
+    let mut all = lines.patterns.clone();
+    all.push(line(there.clone(), out));
+    all.push(line(there.into_iter().rev().collect(), back));
+    Ok(all)
+}
+
+/// No route in the data is called this.
+const NEW_ROUTE: &str = "（新路線）";
+
+pub const LOOSE: [Way; 5] = [Way::Walk, Way::Bike, Way::Transit, Way::BusOnly, Way::BikeAndMetro];
 
 /// Takes over what journeys without a vehicle cost now. True when anything is different.
 fn renew(old: &mut Costs, new: &Costs) -> bool {
@@ -300,6 +361,38 @@ fn renew(old: &mut Costs, new: &Costs) -> bool {
         (old.options[w], old.seconds[w]) = (new.options[w], new.seconds[w]);
     }
     (old.waits, old.metro, old.bike, old.bike_after) = (new.waits, new.metro, new.bike, new.bike_after);
+    other
+}
+
+/// Takes over better buses. The ways of before are all still there, but only two with rides are kept:
+/// the fastest of all and the fastest with buses only. Were a bus to push the metro off that list, there would
+/// be less to choose from, and better buses would send people into their cars. So the most popular way with
+/// the metro stays, and the fastest without it. True when anything is different.
+pub fn renew_with_better_buses(old: &mut Costs, new: &Costs, w: &Weights, t: &Taste) -> bool {
+    let (best, only, bike) = (Way::Transit as usize, Way::BusOnly as usize, Way::BikeAndMetro as usize);
+    let of = |c: &Costs| {
+        [(c.options[best], c.seconds[best], c.waits[0], c.metro[0]), (c.options[only], c.seconds[only], c.waits[1], None)]
+    };
+    let before = of(old);
+    // Those of before first: they stay when there is nothing better.
+    let ways = || before.into_iter().chain(of(new)).filter(|x| x.0.minutes.is_finite());
+    let worth = |way: Way, o: &Option_| weight(way, o, w, t);
+    let by_metro =
+        ways().filter(|x| x.0.metro).reduce(|a, b| if worth(Way::Transit, &b.0) > worth(Way::Transit, &a.0) { b } else { a });
+    let by_bus = ways().filter(|x| !x.0.metro).reduce(|a, b| if b.0.minutes < a.0.minutes { b } else { a });
+    let nothing = (NONE, 0, (0, 0), None);
+    let after = [by_metro.or(by_bus).unwrap_or(nothing), by_metro.and(by_bus).unwrap_or(nothing)];
+    let mut other = false;
+    for (slot, (i, x)) in [best, only].into_iter().zip(after).enumerate() {
+        other |= x.0.minutes.is_finite() && !before.iter().any(|b| (b.0, b.1) == (x.0, x.1));
+        (old.options[i], old.seconds[i], old.waits[slot]) = (x.0, x.1, x.2);
+    }
+    old.metro[0] = after[0].3;
+    if worth(Way::BikeAndMetro, &new.options[bike]) > worth(Way::BikeAndMetro, &old.options[bike]) {
+        other = true;
+        (old.options[bike], old.seconds[bike], old.waits[2]) = (new.options[bike], new.seconds[bike], new.waits[2]);
+        (old.metro[1], old.bike[1], old.bike_after) = (new.metro[1], new.bike[1], new.bike_after);
+    }
     other
 }
 
@@ -343,16 +436,24 @@ fn change(u: &Usual, event: &Event) -> Result<Changed, String> {
     };
     let lines = &u.ground.modes.transit.patterns;
     // Works out again what journeys without a vehicle take, for those that `matter`.
-    let take = |c: &mut Changed, lines: &[Line], rules: Rules, prices: Prices, matters: &dyn Fn(usize) -> bool| {
-        let new = look(&with_lines(&u.ground, lines, rules, prices)?, &c.journeys, u.who, u.things, false, matters);
-        for (j, new) in new.iter().enumerate().filter(|(j, _)| matters(*j)) {
-            let new = new.as_ref().ok_or("a journey was left out")?;
-            if renew(&mut c.cost[j], new) {
-                c.forced[tour_of[j]] = true;
+    let take =
+        |c: &mut Changed, ground: &Ground, lines: &[Line], rules: Rules, prices: Prices, matters: &dyn Fn(usize) -> bool| {
+            let better = matches!(event, Event::BusService { .. } | Event::BusLane { .. } | Event::NewBus { .. });
+            let new = look(&with_lines(ground, lines, rules, prices)?, &c.journeys, u.who, u.things, false, matters);
+            for (j, new) in new.iter().enumerate().filter(|(j, _)| matters(*j)) {
+                let new = new.as_ref().ok_or("a journey was left out")?;
+                let other = if better {
+                    let w = &u.weights[u.choices[tour_of[j]].group];
+                    renew_with_better_buses(&mut c.cost[j], new, w, &u.prices.taste)
+                } else {
+                    renew(&mut c.cost[j], new)
+                };
+                if other {
+                    c.forced[tour_of[j]] = true;
+                }
             }
-        }
-        Ok::<_, String>(())
-    };
+            Ok::<_, String>(())
+        };
     let whole = |from: &str, to: &str| {
         let (from, to) = (minute(from)?, minute(to)?);
         Ok::<_, String>(move |j: usize| within(u, j, from, to))
@@ -368,20 +469,20 @@ fn change(u: &Usual, event: &Event) -> Result<Changed, String> {
             if left.len() == lines.len() {
                 return Err(format!("no line called {line}"));
             }
-            take(&mut c, &left, u.rules, u.prices, &whole(from, to)?)?;
+            take(&mut c, &u.ground, &left, u.rules, u.prices, &whole(from, to)?)?;
         }
         Event::StationClosure { station, from, to } => {
             let names = &u.ground.modes.transit.metro_stations;
             let s = names.iter().position(|n| n == station).ok_or(format!("no station called {station}"))?;
             let left: Vec<Line> = lines.iter().filter_map(|l| passing(l, s)).collect();
-            take(&mut c, &left, u.rules, u.prices, &whole(from, to)?)?;
+            take(&mut c, &u.ground, &left, u.rules, u.prices, &whole(from, to)?)?;
         }
         Event::RoadClosure { road, from, to } => c.closures = roads::closing(u.file, &format!("{road}@{from}-{to}"))?,
         Event::Rain { outside_feels_percent: feels, wet_minutes: wet, road_speed_percent, road_capacity_percent } => {
             let rules = Rules { walk: u.rules.walk * feels / 100, ..u.rules };
             let mut prices = u.prices;
             (prices.cycling, prices.wet) = (*feels, *wet);
-            take(&mut c, lines, rules, prices, &|_| true)?;
+            take(&mut c, &u.ground, lines, rules, prices, &|_| true)?;
             let mut links = u.net.links().to_vec();
             for l in &mut links {
                 l.speed_mm_s = (l.speed_mm_s * road_speed_percent / 100).max(1);
@@ -406,7 +507,12 @@ fn change(u: &Usual, event: &Event) -> Result<Changed, String> {
             if some == 0 {
                 return Err(format!("no bus route called {route}"));
             }
-            take(&mut c, &all, u.rules, u.prices, &|_| true)?;
+            take(&mut c, &u.ground, &all, u.rules, u.prices, &|_| true)?;
+        }
+        Event::NewBus { stops, .. } => {
+            let all = with_new_bus(&u.ground.modes.transit, event)?;
+            let ground = Ground { more_stops: stops, ..u.ground };
+            take(&mut c, &ground, &all, u.rules, u.prices, &|_| true)?;
         }
         Event::BusLane { route } => {
             let mut all = lines.clone();
@@ -419,7 +525,7 @@ fn change(u: &Usual, event: &Event) -> Result<Changed, String> {
                 links[l].lanes -= 1;
             }
             c.net = Some(Network::new(u.net.nodes(), links)?);
-            take(&mut c, &all, u.rules, u.prices, &|_| true)?;
+            take(&mut c, &u.ground, &all, u.rules, u.prices, &|_| true)?;
         }
         Event::StayHome { percent_of_workers } => {
             let stay = workers(*percent_of_workers, 0x57a7_0fff);
@@ -454,7 +560,7 @@ fn change(u: &Usual, event: &Event) -> Result<Changed, String> {
                 c.stages[j].at += Ms::from(*minutes) * 60_000;
                 c.forced[tour_of[j]] = true;
             }
-            take(&mut c, lines, u.rules, u.prices, &|j| later[u.journeys[j].person])?;
+            take(&mut c, &u.ground, lines, u.rules, u.prices, &|j| later[u.journeys[j].person])?;
         }
         Event::EverybodyDrives {} => {
             // Who is of age gets a car, the others are taken along.
@@ -906,6 +1012,14 @@ mod tests {
         }
     }
 
+    /// Across the bridge without a bus so far.
+    fn new_bus(seconds: u32, headway_min: u32) -> Value {
+        let stops: Vec<_> =
+            (0..EAST).step_by(2).map(|x| (121.5 + x as f64 * 500.0 / 100_900.0, 25.0 + 500.0 / 110_900.0)).collect();
+        let legs = vec![vec![seconds; stops.len() - 1]; 5];
+        json!({"type": "new_bus", "stops": stops, "headway_min": headway_min, "out": legs, "back": legs})
+    }
+
     /// Runs scenarios in the made-up town and returns their files by name.
     fn run_all(name: &str, events: &[(&str, Value, &[&str])]) -> std::collections::BTreeMap<String, String> {
         let folder = std::env::temp_dir().join(format!("parallel-taipei-{name}-{}", std::process::id()));
@@ -921,7 +1035,15 @@ mod tests {
         let args = [path("zones.json"), path("roads.json"), path("modes.json")].into_iter();
         let options = ["--sample", "5", "--learn", "12", "--days", "6", "--scenarios", &files.join(","), "--out", &path("out")]
             .map(String::from);
-        crate::day::run(&args.chain(options).collect::<Vec<_>>()).unwrap();
+        let new: Vec<_> = events.iter().filter(|e| e.1["type"] == "new_bus").map(|e| path(&format!("s_{}.json", e.0))).collect();
+        let both = [("--lite", path("town.bin")), ("--try", new.join(","))].map(|(k, v)| [k.to_string(), v]);
+        let both = both.into_iter().filter(|_| !new.is_empty()).flatten();
+        crate::day::run(&args.chain(options).chain(both).collect::<Vec<_>>()).unwrap();
+        for file in &new {
+            let town = city_lite::Town::unpack(&std::fs::read(path("town.bin")).unwrap()).unwrap();
+            let v = crate::lite::quick(&town, file).unwrap();
+            std::fs::write(folder.join(format!("out/{}.quick.json", v["id"].as_str().unwrap())), v.to_string()).unwrap();
+        }
         let made = std::fs::read_dir(folder.join("out")).unwrap().map(|f| f.unwrap().path());
         let made =
             made.map(|p| (p.file_name().unwrap().to_str().unwrap().to_string(), std::fs::read_to_string(&p).unwrap())).collect();
@@ -935,6 +1057,41 @@ mod tests {
 
     const BOTH: &[&str] = &["first_day", "adapted"];
     const LATER: &[&str] = &["adapted"];
+
+    #[test]
+    fn better_buses_never_leave_less_to_choose_from() {
+        let way = |minutes, metro, bus| Option_ { minutes, metro, bus };
+        let costs = |best: Option_, only: Option_| {
+            let mut options = [NONE; city_trips::WAYS];
+            (options[Way::Transit as usize], options[Way::BusOnly as usize]) = (best, only);
+            let mut seconds = [0; city_trips::WAYS];
+            for w in [Way::Transit, Way::BusOnly].map(|w| w as usize).into_iter().filter(|w| options[*w] != NONE) {
+                seconds[w] = options[w].minutes as u32 * 50;
+            }
+            Costs { options, seconds, waits: [(0, 0); 3], metro: [None; 2], bike: [None; 2], bike_after: 0, drives: [None; 2] }
+        };
+        let (w, t) = ([1.0, 1.0, 2.0, 0.5, 1.0, 1.0], Taste::default());
+        let now = |old: &Costs, new: &Costs| {
+            let mut c = old.clone();
+            let other = renew_with_better_buses(&mut c, new, &w, &t);
+            (c.options[Way::Transit as usize], c.options[Way::BusOnly as usize], other)
+        };
+        let (metro, bus) = (way(40.0, true, false), way(45.0, false, true));
+        let old = costs(metro, bus);
+        assert_eq!(now(&old, &old), (metro, bus, false));
+        // Faster than the metro, but the metro still runs.
+        let fast = way(38.0, false, true);
+        assert_eq!(now(&old, &costs(fast, NONE)), (metro, fast, true));
+        // A bus to the metro is little faster, and few like to change.
+        let both = way(39.0, true, true);
+        assert_eq!(now(&old, &costs(both, bus)), (metro, bus, false));
+        let much_faster = way(5.0, true, true);
+        assert_eq!(now(&old, &costs(much_faster, bus)), (much_faster, bus, true));
+        // The old bus moves to the other place on the list; that is nothing new.
+        assert_eq!(now(&costs(bus, NONE), &costs(both, bus)), (both, bus, true));
+        // Walking by way of the new stop is no ride.
+        assert_eq!(now(&old, &costs(NONE, NONE)), (metro, bus, false));
+    }
 
     #[test]
     fn every_kind_of_change_does_what_it_says() {
@@ -962,6 +1119,8 @@ mod tests {
                 ("later", json!({"type": "start_later", "percent_of_workers": 50, "minutes": 60}), LATER),
                 ("cars", json!({"type": "everybody_drives"}), LATER),
                 ("transit", json!({"type": "motorcycles_to_transit"}), LATER),
+                ("new", new_bus(150, 4), LATER),
+                ("slow", new_bus(30_000, 4), LATER),
             ],
         );
         let of = |id: &str, response: &str| {
@@ -1022,6 +1181,27 @@ mod tests {
         let buses = of("buses", "adapted");
         assert!(number(&buses["after"]["wait"]) < number(&buses["before"]["wait"]));
         assert!(kind(&buses["after"], "transit") > kind(&buses["before"], "transit"));
+
+        let riders = |id: &str, by: &str| {
+            let v: Value = serde_json::from_str(&made[&format!("{id}.{by}.json")]).unwrap();
+            number(&v["riders"])
+        };
+        for v in ["quick", "try"].map(|by| serde_json::from_str::<Value>(&made[&format!("new.{by}.json")]).unwrap()) {
+            let cars = v.get("instead").map_or_else(|| number(&v["fewer_by_vehicle"]), |i| number(&i[0]));
+            assert!(cars > 0.0, "a new bus does not make people drive: {v}");
+        }
+        let both = |id: &str| (riders(id, "quick"), riders(id, "try"));
+        let new = of("new", "adapted");
+        assert!(kind(&new["after"], "transit") > kind(&new["before"], "transit") * 1.05);
+        let slow = of("slow", "adapted");
+        // Those who look at it once draw their way again, so a few differ.
+        let more = kind(&slow["after"], "transit") / kind(&slow["before"], "transit");
+        assert!((0.98..1.02).contains(&more), "nobody takes a bus slower than walking: {more}");
+
+        // Both models of the same bus, without the days that follow.
+        let (quick, full) = both("new");
+        assert!(full > 500.0 && (0.6..1.6).contains(&(quick / full)), "{quick} against {full}");
+        assert_eq!(riders("slow", "try"), 0.0);
 
         let home = of("home", "adapted");
         let part = number(&home["after"]["called_off"]) / number(&home["before"]["trips"]);

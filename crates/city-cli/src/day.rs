@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::drive::{in_taipei, spread_out, Driver};
-use crate::{people, roads, scenario};
+use crate::{lite, people, roads, scenario};
 
 #[derive(Deserialize)]
 struct Survey {
@@ -45,7 +45,7 @@ pub struct Lines {
     pub stops: Vec<(f64, f64)>,
     pub metro_stations: Vec<String>,
     pub patterns: Vec<Line>,
-    transfers: Vec<(usize, usize, u32)>,
+    pub transfers: Vec<(usize, usize, u32)>,
 }
 
 #[derive(Deserialize)]
@@ -64,7 +64,7 @@ struct Rides {
 
 #[derive(Deserialize)]
 pub struct Modes {
-    periods: Vec<(u32, u32)>,
+    pub periods: Vec<(u32, u32)>,
     pub zones: Vec<String>,
     cars: Vec<u64>,
     motorcycles: Vec<u64>,
@@ -78,7 +78,7 @@ pub struct Modes {
 /// Values without data behind them; A49, A51 and A52 in docs/ASSUMPTIONS.md.
 #[derive(Clone, Copy)]
 pub struct Prices {
-    value_of_time: u32,
+    pub value_of_time: u32,
     /// NT$ per km and per leg, felt minutes for getting to the vehicle and parking.
     car: (f64, f64, f64),
     motorcycle: (f64, f64, f64),
@@ -111,7 +111,7 @@ impl Default for Prices {
 const CELL_M: i32 = 400;
 const BIKE_WALK_M: u32 = 500;
 const BIKE_TO_METRO_M: (u32, u32) = (500, 3_000);
-const LONGEST_WALK_M: u32 = 4_000;
+pub const LONGEST_WALK_M: u32 = 4_000;
 const LONGEST_BIKE_M: u32 = 8_000;
 /// Taking and returning a bike.
 const BIKE_HANDLING_S: u32 = 60;
@@ -166,6 +166,8 @@ pub struct Ground<'a> {
     /// For cars, motorcycles and people on foot.
     pub guides: &'a [Guide; 3],
     pub modes: &'a Modes,
+    /// Stops that are not there yet, numbered after the others.
+    pub more_stops: &'a [(f64, f64)],
 }
 
 pub struct City<'a> {
@@ -194,7 +196,7 @@ struct Tools<'a> {
 }
 
 impl City<'_> {
-    fn period(&self, minute: u32) -> usize {
+    pub fn period(&self, minute: u32) -> usize {
         self.periods.iter().position(|p| (p.0..p.1).contains(&minute)).unwrap_or(if minute < 720 {
             0
         } else {
@@ -439,7 +441,7 @@ pub fn with_lines<'a>(ground: &Ground<'a>, lines: &[Line], rules: Rules, prices:
         seconds: p.seconds.clone(),
         headway: p.headway.clone(),
     });
-    let spots: Vec<Spot> = modes.transit.stops.iter().map(|s| spot(s.0, s.1)).collect();
+    let spots: Vec<Spot> = modes.transit.stops.iter().chain(ground.more_stops).map(|s| spot(s.0, s.1)).collect();
     let transit = Transit::new(spots, stations, patterns.collect(), &modes.transit.transfers, rules)?;
     let bike_spots: Vec<Spot> = modes.bikes.iter().map(|b| spot(b.1, b.2)).collect();
     let bike_grid = Grid::new(bike_spots.clone(), 300);
@@ -578,7 +580,7 @@ fn write_times(path: &str, known: &Profile, links: usize) -> Result<(), String> 
 pub fn run(args: &[String]) -> Result<(), String> {
     let [zones_path, roads_path, modes_path, options @ ..] = args else {
         return Err(
-            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--signal SECONDS] [--capacity PERCENT] [--road-times FILE] [--trips FILE] [--metro-od FILE] [--metro-hours FILE] [--scenarios FILE,FILE [--days N] --out DIR]"
+            "usage: city-cli day ZONES.json ROADS.json MODES.json [--seed N] [--sample N] [--learn ROUNDS [--close ROAD@FROM-UNTIL]] [--signal SECONDS] [--capacity PERCENT] [--road-times FILE] [--trips FILE] [--metro-od FILE] [--metro-hours FILE] [--lite FILE] [--try FILE,FILE] [--scenarios FILE,FILE [--days N]] [--out DIR]"
                 .into(),
         );
     };
@@ -590,6 +592,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut close = None;
     let mut wear = roads::Wear::default();
     let mut times_path = None;
+    let (mut lite_path, mut tried) = (None, Vec::<scenario::Scenario>::new());
     let (mut scenarios, mut days, mut out) = (Vec::new(), 24, String::from("data/cache/scenarios"));
     for pair in options.chunks(2) {
         let [name, value] = pair else { return Err(format!("{}: needs a value", pair[0])) };
@@ -606,6 +609,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--scenarios" => scenarios = value.split(',').map(scenario::read).collect::<Result<_, _>>()?,
             "--days" => days = (number()? as usize).max(4),
             "--out" => out = value.clone(),
+            "--lite" => lite_path = Some(value.clone()),
+            "--try" => tried = value.split(',').map(scenario::read).collect::<Result<_, _>>()?,
             "--trips" => trips_path = Some(value.clone()),
             "--metro-od" => od_path = Some(value.clone()),
             "--metro-hours" => hours_path = Some(value.clone()),
@@ -618,8 +623,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             _ => return Err(format!("unknown option {name}")),
         }
     }
-    if !scenarios.is_empty() && (learning.is_none() || close.is_some()) {
-        return Err("--scenarios needs --learn, and no --close".into());
+    let whole_city = !scenarios.is_empty() || !tried.is_empty() || lite_path.is_some();
+    if whole_city && (learning.is_none() || close.is_some()) {
+        return Err("--scenarios, --lite and --try need --learn, and no --close".into());
     }
     let clock = std::time::Instant::now();
     let step = |what: &str| eprintln!("{:>6.1} s  {what}", clock.elapsed().as_secs_f64());
@@ -654,7 +660,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         );
         <[Guide; 3]>::try_from(made).map_err(|_| "guides")?
     };
-    let ground = Ground { points: &points, walk: &walk, guides: &guides, modes: &modes };
+    let ground = Ground { points: &points, walk: &walk, guides: &guides, modes: &modes, more_stops: &[] };
     let city = with_lines(&ground, &modes.transit.patterns, rules, prices)?;
     step("roads, metro and buses");
 
@@ -749,7 +755,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let mut repeat = |choices: &mut [Tour], plans: &mut Plans, closures: &[Closure], how: &Learning, past: Option<&Past>| {
             let place = Place { net: &drive, guides: [&city.guides[0], &city.guides[1]], traffic, closures };
             learn(&place, choices, &stages, &weights, &prices.taste, plans, how, past, &|_| false, |r, plans, arrived| {
-                if !scenarios.is_empty() {
+                if whole_city {
                     let mut day = scenario::Day::new(journeys.len());
                     day.see(plans, arrived, &journeys, &cost, &stages);
                     last = Some(day);
@@ -792,7 +798,20 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 sample: g.sample,
                 seed,
             };
-            scenario::run(&usual, &scenarios, days, &out, &step)?;
+            if let Some(path) = &lite_path {
+                lite::write(&usual, &city, path)?;
+                step("the town for the quick guess");
+            }
+            for s in &tried {
+                let path = format!("{out}/{}.try.json", s.id);
+                let found = lite::expect(&usual, s)?.to_string();
+                let made = std::fs::create_dir_all(&out).and_then(|()| std::fs::write(&path, found));
+                made.map_err(|e| format!("{path}: {e}"))?;
+                step(&format!("tried {}", s.id));
+            }
+            if !scenarios.is_empty() {
+                scenario::run(&usual, &scenarios, days, &out, &step)?;
+            }
         }
         way = plans.way;
         for (c, leg) in cost.iter_mut().zip(choices.iter().flat_map(|t| &t.legs)) {

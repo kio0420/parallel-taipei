@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <title>設計公車</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/design.css" />
+  </head>
+  <body>
+    <main>
+      <canvas id="map" tabindex="0" aria-label="地圖：點一下放站牌，拖曳站牌可以移動" aria-describedby="hint"></canvas>
+      <header>
+        <h1>設計公車</h1>
+        <p id="mood">載入中…</p>
+      </header>
+      <div id="tools" role="group" aria-label="編輯路線">
+        <button id="undo" disabled>復原</button>
+        <button id="remove" disabled>刪除站牌</button>
+        <button id="clear" disabled>清除</button>
+      </div>
+      <div id="zoom"><button id="closer" aria-label="放大">＋</button><button id="farther" aria-label="縮小">－</button></div>
+    </main>
+    <aside>
+      <section>
+        <p id="label"><b>快速估計</b> 約 <span id="zones">500</span> 個交通分區的簡化模型，不追蹤每位市民。</p>
+        <p id="headline">在地圖上點出第一站</p>
+        <p id="spread" class="soft"></p>
+        <ul id="warnings"></ul>
+      </section>
+      <section>
+        <label>班距（全天相同） <select id="headway"></select></label>
+      </section>
+      <section id="results" hidden>
+        <table><tbody id="facts"></tbody></table>
+        <h2>乘客原本怎麼去？</h2>
+        <table><tbody id="origins"></tbody></table>
+        <h2>什麼時候搭？</h2>
+        <table><thead><tr><th>時段</th><th>人次</th><th>最擠的一段，每班</th></tr></thead><tbody id="periods"></tbody></table>
+        <details><summary>各站上車人次</summary><ol id="stops"></ol></details>
+        <details><summary>重疊最多的公車</summary><table><tbody id="routes"></tbody></table></details>
+      </section>
+      <section id="files">
+        <button id="example">載入範例路線</button>
+        <button id="export" disabled>匯出情境檔</button>
+        <label class="button">開啟情境檔<input id="import" type="file" accept=".json,application/json" /></label>
+        <p class="soft">要更可靠的結果，把匯出的檔案交給精細版重算，它會讓每位市民重新選擇很多天。做法見 docs/MODEL.md。</p>
+      </section>
+      <details>
+        <summary>怎麼估的？</summary>
+        <ul>
+          <li>把精細版學到穩定的一天濃縮成分區之間的旅次與運具比例，再問：多了這班車，有多少人會改搭？</li>
+          <li>車速取附近現有公車的站間時間，道路走主要與次要道路中最快的一條。</li>
+          <li>沒有算擠不上車、少開車之後道路變順，也沒有因為新公車而多出門的人。</li>
+          <li id="compared"></li>
+          <li>路線只留在這台電腦，不上傳，也不放進網址。</li>
+        </ul>
+        <p>精細版本身大多沒有達到檢驗目標，見<a href="./index.html#misses">哪些目標沒有達到</a>。</p>
+        <p>區界與道路：© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>（ODbL）。其他資料：臺北市政府、新北市政府、臺北大眾捷運股份有限公司、內政部，依<a href="https://data.gov.tw/license">政府資料開放授權條款第 1 版</a>使用。</p>
+      </details>
+      <p><a href="./compare.html">比較兩個台北</a>　<a href="./index.html">看台北捷運的一天</a></p>
+      <p id="hint" class="soft">點地圖加一站，點線的中間插入一站，拖曳站牌移動。鍵盤：方向鍵移動地圖，Enter 在中央放站牌，Tab 選到按鈕。</p>
+    </aside>
+    <script type="module" src="/src/design.ts"></script>
+  </body>
+</html>

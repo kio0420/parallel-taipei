@@ -7,6 +7,7 @@ name = "city-cli"
 version = "0.1.0"
 dependencies = [
  "city-core",
+ "city-lite",
  "city-people",
  "city-trips",
  "serde",
@@ -16,6 +17,15 @@ dependencies = [
 [[package]]
 name = "city-core"
 version = "0.1.0"
+
+[[package]]
+name = "city-lite"
+version = "0.1.0"
+dependencies = [
+ "city-trips",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "city-people"

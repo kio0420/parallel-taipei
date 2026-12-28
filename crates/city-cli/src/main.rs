@@ -15,6 +15,7 @@
 
 mod day;
 mod drive;
+mod lite;
 mod network;
 mod people;
 mod replay;
@@ -355,6 +356,7 @@ fn main() {
         Some("people") => people::run(&args[1..]),
         Some("day") => day::run(&args[1..]),
         Some("drive") => drive::run(&args[1..]),
+        Some("lite") => lite::run(&args[1..]),
         _ => run(),
     };
     if let Err(e) = done {
