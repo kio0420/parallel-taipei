@@ -126,6 +126,17 @@ impl Follow {
         }
     }
 
+    /// One line per trip: how long it takes on a usual day (`normal`) and on this one. No time: not arrived.
+    pub fn compare(&self, normal: &Follow, metro: &Metro, people: &[Passenger], out: &mut impl Write) -> std::io::Result<()> {
+        writeln!(out, "set_out_s,from,to,usual_s,takes_s,spoiled")?;
+        for ((p, was), is) in people.iter().zip(&normal.stories).zip(&self.stories) {
+            let takes = |s: &Story| s.end.filter(|e| e.2).map_or(String::new(), |e| ((e.0 - p.enter) / S).to_string());
+            let (from, to) = (&metro.stations[p.origin], &metro.stations[p.dest]);
+            writeln!(out, "{},{from},{to},{},{},{}", p.enter / S, takes(was), takes(is), u8::from(is.spoiled.is_some()))?;
+        }
+        out.flush()
+    }
+
     /// Summary against the same people on the same day without the closure (`normal`), and one
     /// line per spoiled trip to `people_file`.
     pub fn finish(

@@ -1,7 +1,7 @@
 canvas { cursor: default; touch-action: pan-y; }
-#left, #right { position: absolute; top: 18px; margin: 0; padding: 2px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; pointer-events: none; }
-#left { right: calc(50% + 12px); }
-#right { left: calc(50% + 12px); }
+#left, #right { position: absolute; top: 18px; margin: 0; padding: 2px 10px; background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; white-space: nowrap; pointer-events: none; }
+#left { right: calc(100% - var(--at, 50%) + 12px); }
+#right { left: calc(var(--at, 50%) + 12px); }
 #wide { position: absolute; right: 16px; bottom: 16px; }
 #divider { position: absolute; left: 16px; bottom: 26px; width: min(240px, 45%); margin: 0; accent-color: var(--glow); }
 aside select { width: 100%; }

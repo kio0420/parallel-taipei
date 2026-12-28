@@ -1,3 +1,4 @@
+import { districts, reply, span, type Commutes } from "./commute.ts";
 import { linesAt, minuteIndex, open, trainAt, trainsAt, whereabouts, type Day, type DayFile, type Story } from "./day.ts";
 import { CityMap, COLOURS, type Spot } from "./map.ts";
 import { aboutOther, aboutTarget, clock, heading, minutes, number, station, tally, tell, type Other, type Target } from "./words.ts";
@@ -149,6 +150,7 @@ function start(day: Day, rings: Spot[][], checked: { weighted_error: number; sta
     dirty = true;
   }
 
+  wake = () => play(true);
   $("play").onclick = () => {
     if (now >= day.last) jump(5 * 3600 + 55 * 60);
     play(!playing);
@@ -260,6 +262,34 @@ function start(day: Day, rings: Spot[][], checked: { weighted_error: number; sta
   });
 }
 
+/** The question before the city wakes up. Works on its own, whatever happens to the day. */
+let wake = () => {};
+function opening(c: Commutes): void {
+  const [home, work, leave] = ["home", "work", "leave"].map((id) => $<HTMLSelectElement>(id));
+  for (const s of [home, work]) s.append(new Option("請選擇", ""), ...districts(c).map((d) => new Option(d, d)));
+  leave.append(...c.about.slots.map((t, i) => new Option(span(t), String(i), t === 7.5 * 3600, t === 7.5 * 3600)));
+  for (const s of [home, work, leave]) {
+    s.onchange = () => {
+      $("answer").hidden = !home.value || !work.value;
+      if (!home.value || !work.value) return;
+      const { headline, rest } = reply(c, home.value, work.value, Number(leave.value));
+      $("takes").textContent = headline;
+      $("because").replaceChildren(...rest.map((t) => Object.assign(document.createElement("li"), { textContent: t })));
+    };
+  }
+  const box = $<HTMLDialogElement>("opening");
+  $("ask").onclick = () => box.showModal();
+  $("wake").onclick = () => {
+    box.close();
+    wake();
+  };
+  // A link to a part of the page goes there, not to the question.
+  if (!location.hash) box.showModal();
+}
+
+load<Commutes>("commute")
+  .then(opening)
+  .catch(() => ($("ask").parentElement!.hidden = true));
 load<{ targets: Target[]; others: Other[] }>("targets")
   .then(confess)
   .catch((e) => ($("targets").textContent = `清單載入失敗：${e.message}`));

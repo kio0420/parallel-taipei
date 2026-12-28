@@ -667,6 +667,28 @@ python3 pipeline/scenarios/report.py ten1 s1 s2 s3 s4 s5
 python3 pipeline/scenarios/report.py table
 ```
 
+## 開場的問題（T20）
+
+**這不是檢驗**，和 T10 一樣沒有真實停駛日可以對照。整理後只確認前後一致：種子 1 有 168,558 人碰上停駛、38,186 人放棄，和 T10 的表相同。
+
+例子（07:30 至 08:00 進站，5 個種子合併）：
+
+| 從 | 到 | 碰上停駛 | 放棄 | 平常 | 到得了的人 |
+|---|---|---:|---:|---:|---:|
+| 板橋 | 信義 | 100% | 75% | 30 分 | 55 至 132 分 |
+| 北投 | 中正 | 9% | 0% | 30 分 | 64 至 79 分 |
+| 永和 | 內湖 | 0% | 0% | 43 分 | 40 至 45 分 |
+
+放棄的比例不能引用。全線平均在 13% 到 46% 之間跟著假設變（T10 的敏感度表），各區只會變動更大。
+
+重跑（一個種子約 1.5 分鐘；`/tmp/streets.json` 的做法見 README）：
+
+```sh
+zcat data/city/metro/od_calibration.csv.gz | cargo run --release -p city-cli -- metro data/city/metro/network.json \
+  --seed 1 --close BL 07:30 09:30 --streets /tmp/streets.json --everybody /tmp/e1.csv > /dev/null
+python3 pipeline/scenarios/commute.py build /tmp/e1.csv /tmp/e2.csv /tmp/e3.csv /tmp/e4.csv /tmp/e5.csv
+```
+
 ## 快速模型與精細版相差多少（T19）
 
 **這是兩個模型互比，不是和真實公車比較。** 沒有任何一條真實新開公車的前後資料可以檢驗。

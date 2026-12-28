@@ -175,6 +175,7 @@ function start(file: { about: About; scenarios: Scenario[] }, districts: Distric
   const divide = (part: number) => {
     twins.part = Math.min(1, Math.max(0, part));
     divider.value = String(Math.round(twins.part * 100));
+    canvas.parentElement!.style.setProperty("--at", `${twins.part * 100}%`);
     dirty = true;
   };
 
