@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "city-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "city-core",
  "city-lite",
@@ -16,11 +16,11 @@ dependencies = [
 
 [[package]]
 name = "city-core"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "city-lite"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "city-trips",
  "serde",
@@ -29,11 +29,11 @@ dependencies = [
 
 [[package]]
 name = "city-people"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "city-trips"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "city-core",
  "city-people",

@@ -11,7 +11,7 @@
 //! With --streets FILE from pipeline/transit/bus_streets.py, people whose trip a closure spoils
 //! also look at buses and walking: --bus-room N, --per-person-s N, --bother-min N, --extra-min N,
 //! --patience-min N, --told-after-min N (people learn of a closed line this much later),
-//! --people FILE (one line per spoiled trip)
+//! --people FILE (one line per spoiled trip), --everybody FILE (one line per trip, with and without the closure)
 
 mod day;
 mod drive;
@@ -46,6 +46,7 @@ struct Options {
     detour: streets::Guesses,
     told_after: Ms,
     people: Option<String>,
+    everybody: Option<String>,
 }
 
 fn clock(text: &str) -> Result<Ms, String> {
@@ -74,6 +75,7 @@ fn options() -> Result<Options, String> {
         detour: streets::Guesses::default(),
         told_after: 0,
         people: None,
+        everybody: None,
     };
     while let Some(name) = args.next() {
         let mut next = || args.next().ok_or(format!("{name} needs a value"));
@@ -90,6 +92,7 @@ fn options() -> Result<Options, String> {
             "--legs" => o.legs = Some(next()?),
             "--streets" => o.streets = Some(next()?),
             "--people" => o.people = Some(next()?),
+            "--everybody" => o.everybody = Some(next()?),
             "--bus-room" => o.detour.room = number(next()?)? as usize,
             "--per-person-s" => o.detour.per_person = number(next()?)? * 1000,
             "--bother-min" => o.detour.bother = number(next()?)? * MINUTE,
@@ -177,8 +180,8 @@ fn round(x: f64) -> f64 {
 
 fn run() -> Result<(), String> {
     let o = options()?;
-    if o.streets.is_none() && o.people.is_some() || o.streets.is_some() && o.replay.is_some() {
-        return Err("--people needs --streets, and --replay does not show the streets yet".into());
+    if o.streets.is_none() && (o.people.is_some() || o.everybody.is_some()) || o.streets.is_some() && o.replay.is_some() {
+        return Err("--people and --everybody need --streets, and --replay does not show the streets yet".into());
     }
     let text = std::fs::read_to_string(&o.network).map_err(|e| format!("{}: {e}", o.network))?;
     let file: network::File = serde_json::from_str(&text).map_err(|e| e.to_string())?;
@@ -307,6 +310,10 @@ fn run() -> Result<(), String> {
     });
     if let Some((normal, closed)) = &follow {
         report["spoiled"] = closed.finish(normal, &metro, &people, o.sample, o.people.as_deref())?;
+        if let Some(path) = &o.everybody {
+            let mut f = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?);
+            closed.compare(normal, &metro, &people, &mut f).map_err(|e| format!("{path}: {e}"))?;
+        }
     }
     if let Some(path) = &o.station_hours {
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| format!("{path}: {e}"))?);

@@ -9,6 +9,21 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <dialog id="opening" aria-labelledby="question">
+      <h1 id="question">如果明天早上板南線停駛，你要花多久才能到公司？</h1>
+      <div id="you">
+        <label>住在 <select id="home"></select></label>
+        <label>公司在 <select id="work"></select></label>
+        <label>進捷運站的時間 <select id="leave"></select></label>
+      </div>
+      <div id="answer" role="status" hidden>
+        <p id="takes"></p>
+        <ul id="because"></ul>
+        <p class="fine"><b>僅看方向</b> 從進站算到出站，不含走到捷運站的路。這是模擬的旅客，不是預測；多少人放棄，跟著假設變動很大。<a href="./method.html#closure">怎麼算的？</a></p>
+      </div>
+      <button id="wake">看城市醒來</button>
+      <p class="fine">你的選擇只留在瀏覽器，不會上傳。</p>
+    </dialog>
     <main>
       <canvas id="map" aria-label="捷運地圖：列車與候車人數"></canvas>
       <header>
@@ -44,8 +59,10 @@
         </div>
         <p id="hint">從約 600 位合成旅客中隨機挑一位，看完他的整趟路。</p>
       </section>
+      <p><button id="ask" class="link">如果板南線停駛，我要花多久？</button></p>
       <p><a href="./compare.html">兩個台北：如果改變一件事，誰受益、誰受害？</a></p>
       <p><a href="./design.html">設計公車：自己畫一條路線，看會有多少人搭</a></p>
+      <p><a href="./method.html">方法與影片：這座城市怎麼做出來的</a></p>
       <details id="misses">
         <summary id="misses-title">哪些目標沒有達到？</summary>
         <p>這一頁只播放捷運。下面是整個城市模型的檢驗，沒達到的排在最前面。</p>
