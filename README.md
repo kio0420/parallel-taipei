@@ -30,6 +30,8 @@ v1.0：規格的 T01 至 T20 都完成。[和規格不同或沒做到的事](doc
 - [區界](data/city/basemap/README.md)：其中 `districts.json` © OpenStreetMap contributors，ODbL
 - [決定](docs/DECISIONS.md)
 
+線上版：<https://kio0420.github.io/parallel-taipei/>
+
 在本機看網頁。需要 Rust、Python 3.12、Node 22.18 以上：
 
 ```sh
